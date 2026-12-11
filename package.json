@@ -11,8 +11,8 @@
     "preview": "vite preview --port 4173",
     "electron:dev": "concurrently -k \"npm run dev\" \"wait-on http://localhost:5173 && cross-env VITE_DEV_SERVER_URL=http://localhost:5173 electron .\"",
     "start": "npm run build && electron .",
-    "dist:win": "npm run build && electron-builder --win",
-    "dist:win:portable": "npm run build && electron-builder --win portable"
+    "dist:win": "npm run build && electron-builder --win --publish never",
+    "dist:win:portable": "npm run build && electron-builder --win portable --publish never"
   },
   "devDependencies": {
     "concurrently": "^9.1.0",
@@ -52,15 +52,18 @@
           ]
         }
       ],
-      "icon": "build/icon.ico",
-      "artifactName": "${productName}-${version}-${arch}-${target}.${ext}"
+      "icon": "build/icon.ico"
     },
     "nsis": {
+      "artifactName": "AMT-Reviewer-${version}-Setup.${ext}",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "AMT Reviewer"
+    },
+    "portable": {
+      "artifactName": "AMT-Reviewer-${version}-Portable.${ext}"
     }
   }
 }
