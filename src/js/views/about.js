@@ -1,11 +1,13 @@
 import { SUBJECTS, SUBJECT_CATEGORIES } from '../../data/subjects.js';
 import { store } from '../state.js';
+import { isAndroidNative } from '../storage.js';
 import { icon } from '../components/icons.js';
 
-export const APP_VERSION = '1.3.0';
+export const APP_VERSION = '1.4.0';
 
 export function renderAboutView(container) {
   const overall = store.getOverallStats();
+  const platformBadge = isAndroidNative() ? 'Android' : 'Windows';
 
   container.innerHTML = `
     <div class="view-page about-page">
@@ -20,11 +22,11 @@ export function renderAboutView(container) {
         <div class="about-hero-text">
           <div class="about-version-row">
             <h1 class="page-title">AMT Reviewer</h1>
-            <span class="pill-gold">v${APP_VERSION} &middot; Windows</span>
+            <span class="pill-gold">v${APP_VERSION} &middot; ${platformBadge}</span>
             <span class="pill-navy">Licensed to AAP, Inc.</span>
           </div>
           <p class="page-subtitle">
-            Minimalist Aircraft Maintenance Technician licensure exam reviewer adapted from AE Prepware principles for offline Windows desktop study.
+            Minimalist Aircraft Maintenance Technician licensure exam reviewer adapted from AE Prepware principles for offline Windows &amp; Android study with Streamlit Master Database Sync.
           </p>
           <div class="developer-credit-box">
             <span class="dev-label">DEVELOPERS</span>
@@ -54,7 +56,7 @@ export function renderAboutView(container) {
             personnel of <strong>Aeronautical Academy of the Philippines (AAP), Inc.</strong>
           </p>
           <ul class="license-terms">
-            <li><strong>Permitted Use:</strong> Offline installation, classroom instruction, self-paced practice testing, and local progress backup on authorized Windows PCs for AAP, Inc. academic and board/licensure review programs.</li>
+            <li><strong>Permitted Use:</strong> Offline installation, classroom instruction, self-paced practice testing, Master Database synchronization, and local progress backup on authorized Windows PCs and Android devices for AAP, Inc. academic and board/licensure review programs.</li>
             <li><strong>Restrictions:</strong> Commercial resale, unauthorized public redistribution of institutional question datasets, or removal of developer and institutional notices is prohibited without written authorization from the developers and Aeronautical Academy of the Philippines (AAP), Inc.</li>
             <li><strong>Educational Disclaimer:</strong> Provided &ldquo;AS IS&rdquo; strictly as a licensure study aid. It does not replace official CAAP/PCAR regulations, manufacturer-approved maintenance manuals, or governing aviation authority directives, and makes no pass guarantee.</li>
           </ul>

@@ -1,6 +1,7 @@
+import { App as CapacitorApp } from '@capacitor/app';
 import { store } from './state.js';
 import { icon } from './components/icons.js';
-import { isElectronDesktop } from './storage.js';
+import { isElectronDesktop, isNativeMobile } from './storage.js';
 import { openCalculatorModal } from './components/calculator.js';
 import { showToast } from './components/toast.js';
 import { renderHomeView } from './views/home.js';
@@ -20,11 +21,35 @@ function hydrateStaticIcons() {
 
 function setupWindowControls() {
   const isDesktop = isElectronDesktop();
+  const isMobile = isNativeMobile();
   document.body.classList.toggle('is-electron', isDesktop);
+  document.body.classList.toggle('is-native-mobile', isMobile);
 
   document.getElementById('btn-calc-shortcut')?.addEventListener('click', () => {
     openCalculatorModal();
   });
+
+  if (isMobile) {
+    CapacitorApp.addListener('backButton', () => {
+      const modal = document.getElementById('modal-root');
+      if (modal && modal.classList.contains('open')) {
+        modal.classList.remove('open');
+        modal.setAttribute('aria-hidden', 'true');
+        modal.innerHTML = '';
+        return;
+      }
+      if (store.currentView === 'session' && store.activeSession) {
+        store.saveAndExitSession();
+        showToast('Session saved. Resume anytime from Study Hub.', 'info');
+        return;
+      }
+      if (store.currentView !== 'home') {
+        store.setView('home');
+        return;
+      }
+      CapacitorApp.exitApp();
+    }).catch(() => {});
+  }
 
   if (!isDesktop) return;
 

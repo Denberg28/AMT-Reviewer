@@ -1,7 +1,8 @@
+import { CapacitorHttp } from '@capacitor/core';
 import { SUBJECTS, getSubjectById } from '../../data/subjects.js';
 import { store } from '../state.js';
 import { icon } from '../components/icons.js';
-import { isElectronDesktop } from '../storage.js';
+import { isElectronDesktop, isNativeMobile } from '../storage.js';
 import { showToast } from '../components/toast.js';
 import { escapeHtml } from '../utils/escape.js';
 import {
@@ -35,14 +36,17 @@ export function renderBankManagerView(container) {
   if (bankPage > totalPages) bankPage = totalPages;
   const pageStart = (bankPage - 1) * PAGE_SIZE;
   const pageItems = filtered.slice(pageStart, pageStart + PAGE_SIZE);
+  const syncStatus = store.getSyncStatus();
+  const syncHubUrl = store.data.preferences.syncHubUrl || syncStatus.sourceUrl;
+  const streamlitHubUrl = store.data.preferences.streamlitHubUrl || 'http://localhost:8501';
 
   container.innerHTML = `
     <div class="view-page bank-page">
       <div class="page-header">
         <div>
-          <h1 class="page-title">Question Bank &amp; Excel Dataset Manager</h1>
+          <h1 class="page-title">Question Bank &amp; Master Sync</h1>
           <p class="page-subtitle">
-            Upload future subject test datasets using the compatible Excel (.xlsx) template, or export &amp; manage questionnaires.
+            Sync with the Master Database, export offline banks to upload via Streamlit Hub, or manage Excel/JSON questionnaires.
           </p>
         </div>
         <div class="header-btn-group">
@@ -52,13 +56,75 @@ export function renderBankManagerView(container) {
         </div>
       </div>
 
+      <!-- Master Database Sync & Streamlit Upload Hub -->
+      <section class="panel-card sync-hub-panel">
+        <div class="sync-hub-head">
+          <div class="sync-hub-title">
+            <strong>Master Database Sync &amp; Streamlit Hub</strong>
+            <span class="sync-ver-badge mono">
+              ${syncStatus.isSynced ? `v${escapeHtml(syncStatus.bankVersion)}` : 'Bundled'}
+            </span>
+          </div>
+          <span class="muted">
+            ${syncStatus.isSynced && syncStatus.syncedAt
+              ? `Last synced ${escapeHtml(new Date(syncStatus.syncedAt).toLocaleString())} · ${syncStatus.count} items`
+              : 'Keeps progress, notes, flags, and custom questions intact'}
+          </span>
+        </div>
+
+        <div class="sync-hub-row">
+          <label class="sync-row-label" for="sync-hub-url-input">Pull from Master (Sync URL)</label>
+          <div class="sync-hub-controls">
+            <input
+              type="url"
+              id="sync-hub-url-input"
+              class="form-input"
+              value="${escapeHtml(syncHubUrl)}"
+              placeholder="https://raw.githubusercontent.com/Denberg28/AMT-Reviewer/main/database/bank-sync.json"
+            />
+            <button type="button" class="btn btn-navy btn-sm" id="btn-sync-hub-now">
+              ${icon('retry')} Sync Now
+            </button>
+            ${syncStatus.isSynced ? `
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-reset-bundled">
+                Use Bundled
+              </button>
+            ` : ''}
+          </div>
+        </div>
+
+        <div class="sync-hub-divider"></div>
+
+        <div class="sync-hub-row">
+          <label class="sync-row-label" for="streamlit-hub-url-input">Upload Offline DB to Master (via Streamlit Hub)</label>
+          <div class="sync-hub-controls">
+            <input
+              type="url"
+              id="streamlit-hub-url-input"
+              class="form-input"
+              value="${escapeHtml(streamlitHubUrl)}"
+              placeholder="http://localhost:8501 or https://your-amt-hub.streamlit.app"
+            />
+            <button type="button" class="btn btn-gold btn-sm" id="btn-export-offline-hub" ${all.length === 0 ? 'disabled' : ''}>
+              ${icon('upload')} Export Offline DB for Hub (.json)
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-open-streamlit-hub">
+              Open Streamlit Hub
+            </button>
+          </div>
+          <p class="sync-hub-hint muted">
+            Workflow: Export your offline database above → open Streamlit Hub → go to <strong>Upload to Master DB</strong> to preview changes and publish to all offline PCs.
+          </p>
+        </div>
+      </section>
+
       <!-- Import / Export Dataset Action Panel -->
       <section class="panel-card io-panel">
         <div class="io-grid">
           <div class="io-block">
             <div class="io-block-head">
               <strong>Import Dataset (Excel / CSV / JSON)</strong>
-              <span class="muted">Supports .xlsx, .xls, .csv, .json</span>
+              <span class="muted">.xlsx, .xls, .csv, .json, or Hub sync pack</span>
             </div>
             <p class="io-desc">
               Rows with a <code>Subject</code> column route automatically to their matching subject. Blank Subject cells import into <strong>${escapeHtml(sub ? sub.name : 'selected subject')}</strong>.
@@ -257,14 +323,157 @@ export function renderBankManagerView(container) {
     if (ok) showToast('AMT-Reviewer-Template.xlsx downloaded.', 'success');
   });
 
+  // Master Sync URL & Streamlit Hub URL persistence
+  container.querySelector('#sync-hub-url-input')?.addEventListener('change', (e) => {
+    const val = e.target.value.trim();
+    if (val) store.updatePreferences({ syncHubUrl: val });
+  });
+
+  container.querySelector('#streamlit-hub-url-input')?.addEventListener('change', (e) => {
+    const val = e.target.value.trim();
+    if (val) store.updatePreferences({ streamlitHubUrl: val });
+  });
+
+  // 1-Click Sync from Master Database
+  container.querySelector('#btn-sync-hub-now')?.addEventListener('click', async () => {
+    const urlInput = container.querySelector('#sync-hub-url-input');
+    const url = (urlInput?.value || store.data.preferences.syncHubUrl || '').trim();
+    if (!url) {
+      showToast('Enter a Master Sync URL first.', 'warning');
+      return;
+    }
+    store.updatePreferences({ syncHubUrl: url });
+
+    const btn = container.querySelector('#btn-sync-hub-now');
+    if (btn) btn.disabled = true;
+    showToast('Checking Master Database Sync Hub...', 'info', 1800);
+
+    try {
+      let payload = null;
+      if (isElectronDesktop() && window.electronAPI.fetchSyncBank) {
+        const res = await window.electronAPI.fetchSyncBank(url);
+        if (!res.ok) throw new Error(res.error || 'Sync failed.');
+        payload = res.payload;
+      } else if (isNativeMobile()) {
+        const res = await CapacitorHttp.get({
+          url,
+          headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
+          connectTimeout: 15000,
+          readTimeout: 15000,
+        });
+        if (res.status < 200 || res.status >= 300) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        payload = typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
+      } else {
+        const resp = await fetch(url, { cache: 'no-store' });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        payload = await resp.json();
+      }
+
+      const outcome = store.syncFromHubPayload(payload, { sourceUrl: url });
+      if (!outcome.ok) {
+        showToast(outcome.error, 'warning', 4000);
+        return;
+      }
+      bankPage = 1;
+      showToast(
+        outcome.unchanged
+          ? `Already up to date (v${outcome.bankVersion} · ${outcome.count} items).`
+          : `Synced Master Database v${outcome.bankVersion} (${outcome.count} items).`,
+        'success',
+        3800
+      );
+    } catch (err) {
+      showToast(`Sync failed: ${err.message}. Use Import File for offline USB sync.`, 'warning', 4500);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+
+  // Revert to Bundled Question Bank
+  container.querySelector('#btn-reset-bundled')?.addEventListener('click', () => {
+    if (window.confirm('Switch back to the bundled question bank? Your progress, notes, and custom questions are kept.')) {
+      store.resetToBundledBank();
+      bankPage = 1;
+      showToast('Restored bundled question bank.', 'info');
+    }
+  });
+
+  // Export Offline Database Pack for Streamlit Hub Master Upload
+  container.querySelector('#btn-export-offline-hub')?.addEventListener('click', async () => {
+    const pack = store.buildOfflineSyncExport();
+    const dateTag = new Date().toISOString().slice(0, 10);
+    const ok = await exportQuestionsToJson(pack, `AMT-Offline-DB-${dateTag}.json`);
+    if (ok) {
+      showToast(
+        `Exported ${pack.totalQuestions} items. Upload this file in Streamlit Hub -> Upload to Master DB.`,
+        'success',
+        4500
+      );
+    }
+  });
+
+  // Open Streamlit Master Database Hub in browser
+  container.querySelector('#btn-open-streamlit-hub')?.addEventListener('click', async () => {
+    const inputEl = container.querySelector('#streamlit-hub-url-input');
+    const url = (inputEl?.value || store.data.preferences.streamlitHubUrl || '').trim();
+    if (!url) {
+      showToast('Enter your Streamlit Hub URL first (e.g. http://localhost:8501).', 'warning');
+      return;
+    }
+    store.updatePreferences({ streamlitHubUrl: url });
+
+    if (isElectronDesktop() && window.electronAPI.openExternal) {
+      const res = await window.electronAPI.openExternal(url);
+      if (!res.ok) {
+        showToast(`Could not open URL: ${res.error}`, 'warning', 3800);
+      }
+    } else {
+      try {
+        const parsed = new URL(url);
+        if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1'))) {
+          showToast('Only HTTPS or localhost URLs are allowed.', 'warning');
+          return;
+        }
+        window.open(parsed.toString(), '_blank', 'noopener,noreferrer');
+      } catch {
+        showToast('Enter a valid HTTPS or localhost URL.', 'warning');
+      }
+    }
+  });
+
   // Import Mode toggle
   container.querySelector('#chk-replace-mode')?.addEventListener('change', (e) => {
     importReplaceMode = e.target.checked;
   });
 
-  // Unified Dataset Import handler (Excel / CSV / JSON)
+  // Unified Dataset Import handler (Excel / CSV / JSON / Hub Sync Pack)
   const handleParsedBytes = (fileName, bytes) => {
     try {
+      // Auto-detect official Master Hub bank-sync.json packs for non-destructive offline sync
+      if (fileName.toLowerCase().endsWith('.json')) {
+        try {
+          const maybeSync = JSON.parse(new TextDecoder('utf-8').decode(bytes));
+          if (
+            maybeSync &&
+            maybeSync.schemaVersion === 1 &&
+            maybeSync.bankVersion &&
+            Array.isArray(maybeSync.questions) &&
+            maybeSync.source !== 'offline-desktop-export'
+          ) {
+            const syncRes = store.syncFromHubPayload(maybeSync, { sourceUrl: `Offline file: ${fileName}` });
+            if (syncRes.ok) {
+              bankPage = 1;
+              showToast(`Offline Master Sync applied: v${syncRes.bankVersion} (${syncRes.count} items).`, 'success', 4000);
+              return;
+            }
+          }
+        } catch {
+          // Fall through to standard dataset parser
+        }
+      }
+
       const { questions, skipped, format } = parseDatasetBuffer({
         fileName,
         bytes,

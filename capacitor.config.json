@@ -1,0 +1,14 @@
+{
+  "appId": "com.denberg28.amtreviewer",
+  "appName": "AMT Reviewer",
+  "webDir": "dist",
+  "android": {
+    "backgroundColor": "#0B1F44",
+    "allowMixedContent": true
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": false
+    }
+  }
+}

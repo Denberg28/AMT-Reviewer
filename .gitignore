@@ -4,3 +4,11 @@ release/
 *.log
 .DS_Store
 Thumbs.db
+.streamlit/secrets.toml
+__pycache__/
+*.pyc
+release-apk/
+*.jks
+*.keystore
+
+

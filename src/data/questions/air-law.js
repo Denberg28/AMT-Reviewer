@@ -1,1 +1,3 @@
-export const airLawQuestions = [];
+import airLawData from './air-law.json';
+
+export const airLawQuestions = airLawData;

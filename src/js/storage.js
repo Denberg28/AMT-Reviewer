@@ -1,7 +1,25 @@
+import { Capacitor } from '@capacitor/core';
+
 const LOCAL_STORAGE_KEY = 'amt_reviewer_store_v1';
 
 export function isElectronDesktop() {
   return Boolean(window.electronAPI && window.electronAPI.isDesktop);
+}
+
+export function isNativeMobile() {
+  try {
+    return Boolean(Capacitor && typeof Capacitor.isNativePlatform === 'function' && Capacitor.isNativePlatform());
+  } catch {
+    return false;
+  }
+}
+
+export function isAndroidNative() {
+  try {
+    return isNativeMobile() && Capacitor.getPlatform() === 'android';
+  } catch {
+    return false;
+  }
 }
 
 export async function loadPersistedData() {

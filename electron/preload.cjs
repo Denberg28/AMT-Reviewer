@@ -20,4 +20,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   importDataset: () => ipcRenderer.invoke('dialog:importDataset'),
   exportJson: (defaultName, content) => ipcRenderer.invoke('dialog:exportJson', { defaultName, content }),
   importJson: () => ipcRenderer.invoke('dialog:importJson'),
+  fetchSyncBank: (url) => ipcRenderer.invoke('sync:fetchBank', url),
+  openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
 });

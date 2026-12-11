@@ -126,13 +126,13 @@ export async function renderPreferencesView(container) {
             <h2>Backup, Recovery &amp; Shortcuts</h2>
           </div>
 
-          <!-- Progress Backup & Restore (Adapted from AE Reviewer) -->
+          <!-- Progress Backup & Device Transfer (Compatible with Streamlit Hub) -->
           <div class="storage-info-box">
-            <span class="meta-k">Progress Backup &amp; Restore</span>
-            <p class="muted" style="margin:0;">Export your scores, spaced-repetition boxes, study streak, notes, and flags before reinstalling or switching PCs.</p>
+            <span class="meta-k">Progress Backup &amp; Device Transfer</span>
+            <p class="muted" style="margin:0;">Export your scores, spaced-repetition boxes, study streak, notes, and flags to merge across offline PCs or inspect in the Streamlit Hub.</p>
             <div class="io-controls" style="margin-top:6px;">
               <button type="button" class="btn btn-navy btn-xs" id="btn-export-progress">${icon('download')} Export Progress Backup</button>
-              <button type="button" class="btn btn-ghost btn-xs" id="btn-import-progress">${icon('upload')} Restore Backup</button>
+              <button type="button" class="btn btn-ghost btn-xs" id="btn-import-progress">${icon('upload')} Import / Merge Backup</button>
               <input type="file" id="hidden-backup-input" accept=".json,application/json" style="display:none;" />
             </div>
           </div>

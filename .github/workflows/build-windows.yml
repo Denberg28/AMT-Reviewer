@@ -1,4 +1,4 @@
-name: Build Windows Installer
+name: Build Windows & Android Release
 
 on:
   push:
@@ -11,6 +11,7 @@ permissions:
 
 jobs:
   build-windows:
+    name: Build Windows Installer & Portable EXE
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -35,27 +36,132 @@ jobs:
           path: |
             release/*.exe
 
+  build-android:
+    name: Build Android APK & Run Hub Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python & Run Streamlit Hub Unit Tests
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Verify Streamlit Hub Bank I/O & Sync Tests
+        run: |
+          python3 -m pip install -q openpyxl
+          python3 -m py_compile hub/bank_io.py hub/app.py streamlit_app.py
+          python3 -m unittest discover -s tests -p "test_*.py" -v
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install dependencies & sync Capacitor Android
+        run: |
+          npm install
+          npm run cap:sync
+
+      - name: Prepare Android Release Signing Keystore
+        id: sign
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > /tmp/amt-release.keystore
+            echo "AMT_KEYSTORE_PATH=/tmp/amt-release.keystore" >> "$GITHUB_ENV"
+            echo "AMT_KEYSTORE_PASS=$ANDROID_KEYSTORE_PASS" >> "$GITHUB_ENV"
+            echo "AMT_KEY_ALIAS=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "AMT_KEY_PASS=$ANDROID_KEY_PASS" >> "$GITHUB_ENV"
+          else
+            keytool -genkeypair -v \
+              -keystore /tmp/amt-release.keystore \
+              -alias amt-reviewer \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass amt-aap-release-2026 \
+              -keypass amt-aap-release-2026 \
+              -dname "CN=AMT Reviewer, OU=AAP Inc., O=Aeronautical Academy of the Philippines, C=PH"
+            echo "AMT_KEYSTORE_PATH=/tmp/amt-release.keystore" >> "$GITHUB_ENV"
+            echo "AMT_KEYSTORE_PASS=amt-aap-release-2026" >> "$GITHUB_ENV"
+            echo "AMT_KEY_ALIAS=amt-reviewer" >> "$GITHUB_ENV"
+            echo "AMT_KEY_PASS=amt-aap-release-2026" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build Signed Android Release APK
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          chmod +x android/gradlew
+          cd android && ./gradlew assembleRelease --no-daemon
+          cd ..
+          mkdir -p release-apk
+          cp android/app/build/outputs/apk/release/app-release.apk "release-apk/AMT-Reviewer-${VERSION}-Android.apk"
+          ls -lh release-apk/
+
+      - name: Upload Android APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AMT-Reviewer-Android-APK
+          path: |
+            release-apk/*.apk
+
+  publish-release:
+    name: Publish GitHub Release (Windows & Android)
+    needs: [ build-windows, build-android ]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Windows Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: AMT-Reviewer-Windows-x64
+          path: release-assets
+
+      - name: Download Android APK Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: AMT-Reviewer-Android-APK
+          path: release-assets
+
+      - name: Verify Release Assets
+        run: ls -lh release-assets/
+
       - name: Publish GitHub Release on Tag
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          name: AMT Reviewer ${{ github.ref_name }} (Windows)
+          name: AMT Reviewer ${{ github.ref_name }} (Windows & Android)
           files: |
-            release/*.exe
+            release-assets/*.exe
+            release-assets/*.apk
           body: |
-            ## AMT Reviewer ${{ github.ref_name }} — Windows Edition
+            ## AMT Reviewer ${{ github.ref_name }} — Windows & Android Edition
             **Developers:** James Harvey A. Roselada, A&P · Engr. Marlou T. Dy, MSc
             **Licensed for:** Aeronautical Academy of the Philippines (AAP), Inc.
 
-            Minimalist Aircraft Maintenance Technician licensure exam reviewer for Windows 10/11 adapted from AE Prepware principles (**Commitment · Competence · Readiness**), styled in White, Navy Blue, and Golden Yellow.
+            Minimalist Aircraft Maintenance Technician licensure exam reviewer for **Windows 10/11** and **Android** adapted from AE Prepware principles (**Commitment · Competence · Readiness**), styled in White, Navy Blue, and Golden Yellow.
 
             ### Downloads
-            - **Setup Installer (`*-Setup.exe`)** — Standard Windows x64 installer with Desktop & Start Menu shortcuts
-            - **Portable (`*-Portable.exe`)** — Standalone Windows x64 executable (no installation required)
+            - **Windows Setup Installer (`*-Setup.exe`)** — Standard Windows x64 installer with Desktop & Start Menu shortcuts
+            - **Windows Portable (`*-Portable.exe`)** — Standalone Windows x64 executable (no installation required)
+            - **Android APK (`*-Android.apk`)** — Installable signed Android app with responsive mobile navigation, native Master Sync, and offline export/share support
 
             ### Highlights in ${{ github.ref_name }}
-            - **Cumulative Percentage Scoring & Clean Session UI**: Correct answers add percentage (`+2%` on 50-item exams, `+5%` on 20-item Recall, `+3.3%` on 30-item Core exams), incorrect answers retain current percentage, item numbers removed in favor of clean correct percentage, and `Next` button visibly greyed out & disabled on the last question.
-            - **Improved Recall, Study & Recording Workflow**: Deduplicated session scoring across re-queued Recall Checks, first-attempt vs. final percentage tracking in Reports & Session History, safe index shifting on mid-session Recall re-queues, and realistic Subject Readiness thresholds.
+            - **Android APK Equivalent**: Full offline AMT Reviewer app for Android phones & tablets built with Capacitor 7, bottom tab navigation, hardware back-button save-and-exit protection, native `CapacitorHttp` Master Sync, native Android Share/Save exports, and the crisp **AMT** launcher icon.
+            - **Master Database Sync & Streamlit Hub**:
+              - **1-Click Sync from Master**: Pull `database/bank-sync.json` over HTTPS (Windows & Android) or via offline USB/file sync packs while keeping personal mastery, scores, notes, flags, and custom questions untouched.
+              - **Upload Offline DB → Master via Streamlit**: Export your offline database (`Export Offline DB for Hub (.json)` or `.xlsx`), open the Streamlit Hub (`streamlit_app.py` / `RUN_HUB.bat`), preview **New / Updated / Unchanged** diffs per subject, and publish atomically to the Master Database & GitHub repository.
+              - **Offline Progress Transfer**: Inspect or merge two offline devices' progress backups inside the Streamlit Hub or Settings.
+            - **Cumulative Percentage Scoring & Clean Session UI**: Correct answers add percentage (`+2%` on 50-item exams, `+5%` on 20-item Recall, `+3.3%` on 30-item Core exams), incorrect answers retain current percentage, item numbers removed, and `Next` visibly greyed out & disabled on the last question.
             - **Institutional License & About Page**: Authorized educational usage license for **Aeronautical Academy of the Philippines (AAP), Inc.** with developers **James Harvey A. Roselada, A&P** and **Engr. Marlou T. Dy, MSc**.
-            - **AE Reviewer Features & Security Hardening**: Save & Resume unfinished sessions, **Commitment · Competence · Readiness** monitoring, Adaptive selection, Missed-First review, Progress Backup/Restore, 901 Powerplant PDF questions, compatible Excel template & I/O, strict CSP, XSS escaping, and sandboxed Electron runtime.
           make_latest: true

@@ -1,1 +1,3 @@
-export const naturalScienceQuestions = [];
+import naturalScienceData from './natural-science.json';
+
+export const naturalScienceQuestions = naturalScienceData;

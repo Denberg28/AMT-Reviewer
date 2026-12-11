@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -215,6 +215,58 @@ ipcMain.handle('dialog:importJson', async () => {
   }
   const content = fs.readFileSync(filePath, 'utf-8');
   return { canceled: false, filePath, content };
+});
+
+function validateSafeHubUrl(rawUrl) {
+  const parsed = new URL(String(rawUrl || '').trim());
+  const isHttps = parsed.protocol === 'https:';
+  const isLocalHttp =
+    parsed.protocol === 'http:' &&
+    (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1');
+  if (!isHttps && !isLocalHttp) {
+    throw new Error('Only HTTPS (or localhost) URLs are allowed.');
+  }
+  return parsed.toString();
+}
+
+// Secure HTTPS / Localhost Sync Fetch for Master Database Hub (keeps renderer CSP locked down)
+ipcMain.handle('sync:fetchBank', async (_event, rawUrl) => {
+  try {
+    const safeUrl = validateSafeHubUrl(rawUrl);
+    const resp = await fetch(safeUrl, {
+      method: 'GET',
+      headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!resp.ok) {
+      return { ok: false, error: `Sync server returned HTTP ${resp.status}.` };
+    }
+
+    const buf = Buffer.from(await resp.arrayBuffer());
+    if (buf.byteLength > MAX_IMPORT_BYTES) {
+      return { ok: false, error: 'Sync payload exceeds 25 MB limit.' };
+    }
+
+    const payload = JSON.parse(buf.toString('utf-8'));
+    if (!payload || !Array.isArray(payload.questions) || payload.questions.length === 0) {
+      return { ok: false, error: 'Invalid sync payload: missing questions list.' };
+    }
+
+    return { ok: true, payload };
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Could not reach Master Database Sync Hub.' };
+  }
+});
+
+// Safe external browser launch for Streamlit Master Database Hub (HTTPS or localhost only)
+ipcMain.handle('shell:openExternal', async (_event, rawUrl) => {
+  try {
+    const safeUrl = validateSafeHubUrl(rawUrl);
+    await shell.openExternal(safeUrl);
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Invalid URL.' };
+  }
 });
 
 app.whenReady().then(() => {

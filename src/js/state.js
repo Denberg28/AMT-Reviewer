@@ -3,6 +3,10 @@ import { SUBJECTS, getSubjectById } from '../data/subjects.js';
 import { loadPersistedData, savePersistedData } from './storage.js';
 import { SessionTimer } from './timer.js';
 
+export const DEFAULT_SYNC_HUB_URL =
+  'https://raw.githubusercontent.com/Denberg28/AMT-Reviewer/main/database/bank-sync.json';
+export const DEFAULT_STREAMLIT_HUB_URL = 'http://localhost:8501';
+
 export const DEFAULT_PREFERENCES = {
   passingScore: 70,
   instantFeedbackInStudy: true,
@@ -14,6 +18,8 @@ export const DEFAULT_PREFERENCES = {
   requeueMissedInStudy: true,
   defaultTimerPreset: 'official', // 'official' | 'proportional'
   soundEffects: true,
+  syncHubUrl: DEFAULT_SYNC_HUB_URL,
+  streamlitHubUrl: DEFAULT_STREAMLIT_HUB_URL,
 };
 
 // Leitner Spaced Repetition intervals in hours per mastery box (1..4)
@@ -45,6 +51,7 @@ function todayDateKey() {
 
 function createEmptyStore() {
   return {
+    syncedBank: null, // { bankVersion, updatedAt, syncedAt, sha256, sourceUrl, questions }
     customQuestions: [],
     deletedDefaultIds: [],
     flaggedIds: [],
@@ -130,9 +137,20 @@ class AppStore {
     this.notify();
   }
 
+  getBaseQuestions() {
+    if (
+      this.data.syncedBank &&
+      Array.isArray(this.data.syncedBank.questions) &&
+      this.data.syncedBank.questions.length > 0
+    ) {
+      return this.data.syncedBank.questions;
+    }
+    return DEFAULT_QUESTIONS;
+  }
+
   getAllQuestions() {
     const deleted = new Set(this.data.deletedDefaultIds || []);
-    const base = DEFAULT_QUESTIONS.filter((q) => !deleted.has(q.id));
+    const base = this.getBaseQuestions().filter((q) => !deleted.has(q.id));
     return [...base, ...(this.data.customQuestions || [])];
   }
 
@@ -231,7 +249,7 @@ class AppStore {
   clearSubjectQuestions(subjectId) {
     this.data.customQuestions = this.data.customQuestions.filter((q) => q.subjectId !== subjectId);
     const deletedSet = new Set(this.data.deletedDefaultIds || []);
-    for (const q of DEFAULT_QUESTIONS) {
+    for (const q of this.getBaseQuestions()) {
       if (q.subjectId === subjectId) deletedSet.add(q.id);
     }
     this.data.deletedDefaultIds = Array.from(deletedSet);
@@ -260,7 +278,7 @@ class AppStore {
         (q) => !affectedSet.has(q.subjectId)
       );
       const deletedSet = new Set(this.data.deletedDefaultIds || []);
-      for (const q of DEFAULT_QUESTIONS) {
+      for (const q of this.getBaseQuestions()) {
         if (affectedSet.has(q.subjectId)) deletedSet.add(q.id);
       }
       this.data.deletedDefaultIds = Array.from(deletedSet);
@@ -297,36 +315,249 @@ class AppStore {
     return { added, affectedSubjects: Array.from(affectedSet) };
   }
 
-  // --- PROGRESS BACKUP & RESTORE ---
+  // --- MASTER DATABASE SYNC & OFFLINE HUB EXPORT ---
+
+  getSyncStatus() {
+    const sb = this.data.syncedBank;
+    if (sb && Array.isArray(sb.questions) && sb.questions.length > 0) {
+      return {
+        isSynced: true,
+        bankVersion: sb.bankVersion || 'Custom Sync',
+        updatedAt: sb.updatedAt || null,
+        syncedAt: sb.syncedAt || null,
+        sha256: sb.sha256 || '',
+        count: sb.questions.length,
+        sourceUrl: sb.sourceUrl || this.data.preferences.syncHubUrl || DEFAULT_SYNC_HUB_URL,
+      };
+    }
+    return {
+      isSynced: false,
+      bankVersion: 'Bundled',
+      updatedAt: null,
+      syncedAt: null,
+      sha256: '',
+      count: DEFAULT_QUESTIONS.length,
+      sourceUrl: this.data.preferences.syncHubUrl || DEFAULT_SYNC_HUB_URL,
+    };
+  }
+
+  syncFromHubPayload(payload, { sourceUrl = '' } = {}) {
+    if (!payload || !Array.isArray(payload.questions)) {
+      return { ok: false, error: 'Invalid sync payload: missing questions list.' };
+    }
+    const validSubjects = new Set(SUBJECTS.map((s) => s.id));
+    const seenIds = new Set();
+    const cleaned = [];
+
+    for (const item of payload.questions) {
+      if (!item || !validSubjects.has(item.subjectId) || !item.question) continue;
+      const choices = Array.isArray(item.choices)
+        ? item.choices.map((c) => String(c ?? '').trim()).filter(Boolean)
+        : [];
+      if (choices.length < 2) continue;
+      const cIdx = Number(item.correctIndex);
+      if (!Number.isInteger(cIdx) || cIdx < 0 || cIdx >= choices.length) continue;
+
+      const id = String(item.id || `HUB-${cleaned.length + 1}`).trim();
+      if (seenIds.has(id)) continue;
+      seenIds.add(id);
+
+      cleaned.push({
+        id,
+        subjectId: item.subjectId,
+        topic: String(item.topic || 'General').trim() || 'General',
+        reference: String(item.reference || '').trim(),
+        question: String(item.question).trim(),
+        choices,
+        correctIndex: cIdx,
+        explanation: String(item.explanation || '').trim(),
+      });
+    }
+
+    if (cleaned.length === 0) {
+      return { ok: false, error: 'No valid questions found in sync package.' };
+    }
+
+    const incomingSha = String(payload.sha256 || '');
+    const incomingVer = String(payload.bankVersion || new Date().toISOString().slice(0, 10));
+    const prev = this.data.syncedBank;
+    const unchanged = Boolean(
+      prev &&
+      incomingSha &&
+      prev.sha256 === incomingSha &&
+      prev.bankVersion === incomingVer &&
+      prev.questions?.length === cleaned.length
+    );
+
+    this.data.syncedBank = {
+      bankVersion: incomingVer,
+      updatedAt: payload.updatedAt || new Date().toISOString(),
+      syncedAt: new Date().toISOString(),
+      sha256: incomingSha,
+      sourceUrl: sourceUrl || this.data.preferences.syncHubUrl || DEFAULT_SYNC_HUB_URL,
+      questions: cleaned,
+    };
+    this.data.deletedDefaultIds = [];
+    this.persist();
+    this.notify();
+
+    return { ok: true, bankVersion: incomingVer, count: cleaned.length, unchanged };
+  }
+
+  resetToBundledBank() {
+    this.data.syncedBank = null;
+    this.data.deletedDefaultIds = [];
+    this.persist();
+    this.notify();
+  }
+
+  /**
+   * Builds a Streamlit-Hub-compatible Offline Database Export Pack (.json)
+   * containing either all loaded questions or a single subject (base + custom items)
+   * ready to upload into the Master Database via the Streamlit Hub.
+   */
+  buildOfflineSyncExport({ subjectId = null } = {}) {
+    const rawList = subjectId ? this.getQuestionsBySubject(subjectId) : this.getAllQuestions();
+    const subjectCounts = {};
+    for (const s of SUBJECTS) subjectCounts[s.id] = 0;
+
+    const cleanQuestions = rawList.map((q) => {
+      if (subjectCounts[q.subjectId] !== undefined) subjectCounts[q.subjectId] += 1;
+      return {
+        id: q.id,
+        subjectId: q.subjectId,
+        topic: q.topic || 'General',
+        reference: q.reference || '',
+        question: q.question,
+        choices: Array.isArray(q.choices) ? q.choices : [],
+        correctIndex: Number(q.correctIndex) || 0,
+        explanation: q.explanation || '',
+      };
+    });
+
+    const todayTag = new Date().toISOString().slice(0, 10).replace(/-/g, '.');
+    return {
+      schemaVersion: 1,
+      app: 'amt-reviewer',
+      source: 'offline-desktop-export',
+      bankVersion: `${todayTag}-offline`,
+      updatedAt: new Date().toISOString(),
+      institution: 'Aeronautical Academy of the Philippines (AAP), Inc.',
+      developers: ['James Harvey A. Roselada, A&P', 'Engr. Marlou T. Dy, MSc'],
+      scope: subjectId || 'all',
+      totalQuestions: cleanQuestions.length,
+      subjectCounts,
+      questions: cleanQuestions,
+    };
+  }
+
+  // --- PROGRESS BACKUP & RESTORE (WITH MERGE SUPPORT) ---
 
   buildProgressBackup() {
     return {
       schema: 'amt-reviewer-progress-backup',
-      version: '1.3.0',
+      schemaVersion: 1,
+      version: '1.4.0',
       exportedAt: new Date().toISOString(),
       flaggedIds: this.data.flaggedIds || [],
       notesById: this.data.notesById || {},
       questionStats: this.data.questionStats || {},
       history: this.data.history || [],
       studyActivity: this.data.studyActivity || {},
+      customQuestions: this.data.customQuestions || [],
       savedSession: this.data.savedSession || null,
       preferences: this.data.preferences || { ...DEFAULT_PREFERENCES },
     };
   }
 
-  restoreProgressBackup(payload) {
-    if (!payload || typeof payload !== 'object' || payload.schema !== 'amt-reviewer-progress-backup') {
+  restoreProgressBackup(payload, { mode = 'merge' } = {}) {
+    if (!payload || typeof payload !== 'object') {
       return { ok: false, error: 'Invalid progress backup file.' };
     }
-    this.data.flaggedIds = Array.isArray(payload.flaggedIds) ? payload.flaggedIds.map(String) : [];
-    this.data.notesById = payload.notesById && typeof payload.notesById === 'object' ? payload.notesById : {};
-    this.data.questionStats = payload.questionStats && typeof payload.questionStats === 'object' ? payload.questionStats : {};
-    this.data.history = Array.isArray(payload.history) ? payload.history.slice(0, 100) : [];
-    this.data.studyActivity = payload.studyActivity && typeof payload.studyActivity === 'object' ? payload.studyActivity : {};
-    this.data.savedSession = payload.savedSession && typeof payload.savedSession === 'object' ? payload.savedSession : null;
-    if (payload.preferences && typeof payload.preferences === 'object') {
-      this.data.preferences = { ...DEFAULT_PREFERENCES, ...payload.preferences };
+    const incoming = payload.data && typeof payload.data === 'object' ? payload.data : payload;
+    const isKnownSchema =
+      payload.schema === 'amt-reviewer-progress-backup' ||
+      payload.type === 'amt-reviewer-progress-backup' ||
+      Boolean(incoming.questionStats || incoming.history || incoming.notesById || incoming.flaggedIds || incoming.studyActivity);
+
+    if (!isKnownSchema) {
+      return { ok: false, error: 'File does not contain valid AMT Reviewer progress data.' };
     }
+
+    if (mode === 'replace') {
+      this.data.flaggedIds = Array.isArray(incoming.flaggedIds) ? incoming.flaggedIds.map(String) : [];
+      this.data.notesById = incoming.notesById && typeof incoming.notesById === 'object' ? incoming.notesById : {};
+      this.data.questionStats = incoming.questionStats && typeof incoming.questionStats === 'object' ? incoming.questionStats : {};
+      this.data.history = Array.isArray(incoming.history) ? incoming.history.slice(0, 100) : [];
+      this.data.studyActivity = incoming.studyActivity && typeof incoming.studyActivity === 'object' ? incoming.studyActivity : {};
+      if (Array.isArray(incoming.customQuestions)) {
+        this.data.customQuestions = incoming.customQuestions;
+      }
+      this.data.savedSession = incoming.savedSession && typeof incoming.savedSession === 'object' ? incoming.savedSession : null;
+      if (incoming.preferences && typeof incoming.preferences === 'object') {
+        this.data.preferences = { ...DEFAULT_PREFERENCES, ...incoming.preferences };
+      }
+    } else {
+      // Non-destructive merge (matches Streamlit Hub Progress Transfer)
+      const mergedStats = { ...(this.data.questionStats || {}) };
+      for (const [qid, inc] of Object.entries(incoming.questionStats || {})) {
+        const cur = mergedStats[qid];
+        if (!cur) {
+          mergedStats[qid] = { ...inc };
+        } else {
+          const curSeen = Number(cur.lastSeenAt || 0);
+          const incSeen = Number(inc.lastSeenAt || 0);
+          const newer = incSeen >= curSeen ? inc : cur;
+          const older = incSeen >= curSeen ? cur : inc;
+          mergedStats[qid] = {
+            ...older,
+            ...newer,
+            attempts: Math.max(Number(cur.attempts || 0), Number(inc.attempts || 0)),
+            correct: Math.max(Number(cur.correct || 0), Number(inc.correct || 0)),
+            box: Number(newer.box || older.box || 0),
+            lastSeenAt: Math.max(curSeen, incSeen),
+            nextReviewAt: Math.max(Number(cur.nextReviewAt || 0), Number(inc.nextReviewAt || 0)),
+          };
+        }
+      }
+      this.data.questionStats = mergedStats;
+
+      const mergedNotes = { ...(this.data.notesById || {}) };
+      for (const [qid, text] of Object.entries(incoming.notesById || {})) {
+        const cleaned = String(text || '').trim();
+        if (cleaned && !mergedNotes[qid]) mergedNotes[qid] = cleaned;
+      }
+      this.data.notesById = mergedNotes;
+
+      const flagSet = new Set([
+        ...(this.data.flaggedIds || []),
+        ...(Array.isArray(incoming.flaggedIds) ? incoming.flaggedIds.map(String) : []),
+      ]);
+      this.data.flaggedIds = Array.from(flagSet);
+
+      const mergedActivity = { ...(this.data.studyActivity || {}) };
+      for (const [day, count] of Object.entries(incoming.studyActivity || {})) {
+        mergedActivity[day] = Math.max(Number(mergedActivity[day] || 0), Number(count || 0));
+      }
+      this.data.studyActivity = mergedActivity;
+
+      const histMap = new Map();
+      for (const h of [...(incoming.history || []), ...(this.data.history || [])]) {
+        if (h && h.id) histMap.set(String(h.id), h);
+      }
+      this.data.history = Array.from(histMap.values())
+        .sort((a, b) => String(b.completedAt || '').localeCompare(String(a.completedAt || '')))
+        .slice(0, 100);
+
+      if (Array.isArray(incoming.customQuestions)) {
+        const customMap = new Map();
+        for (const cq of [...incoming.customQuestions, ...(this.data.customQuestions || [])]) {
+          if (cq && cq.id) customMap.set(String(cq.id), cq);
+        }
+        this.data.customQuestions = Array.from(customMap.values());
+      }
+    }
+
     this.persist();
     this.notify();
     return {

@@ -1,6 +1,8 @@
 import * as XLSX from 'xlsx';
+import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
 import { SUBJECTS, getSubjectById, resolveSubjectId } from '../../data/subjects.js';
-import { isElectronDesktop } from '../storage.js';
+import { isElectronDesktop, isNativeMobile } from '../storage.js';
 
 const LETTERS = ['A', 'B', 'C', 'D'];
 
@@ -285,6 +287,21 @@ function buildWorkbookObject(questions, { isTemplate = false } = {}) {
   return wb;
 }
 
+async function exportViaNativeShare({ fileName, data, isBase64 = false }) {
+  const safeName = String(fileName || 'amt-export.json').replace(/[^a-zA-Z0-9._-]+/g, '_');
+  const writeOpts = isBase64
+    ? { path: safeName, data, directory: Directory.Cache }
+    : { path: safeName, data, directory: Directory.Cache, encoding: Encoding.UTF8 };
+  const written = await Filesystem.writeFile(writeOpts);
+  await Share.share({
+    title: safeName,
+    text: `AMT Reviewer export: ${safeName}`,
+    url: written.uri,
+    dialogTitle: `Save or Share ${safeName}`,
+  });
+  return true;
+}
+
 export async function exportQuestionsToExcel(questions, defaultName = 'AMT-Question-Bank.xlsx', options = {}) {
   const wb = buildWorkbookObject(questions, options);
   const outArray = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
@@ -298,6 +315,14 @@ export async function exportQuestionsToExcel(questions, defaultName = 'AMT-Quest
       filters: [{ name: 'Excel Workbook (*.xlsx)', extensions: ['xlsx'] }],
     });
     return !res.canceled;
+  }
+
+  if (isNativeMobile()) {
+    return exportViaNativeShare({
+      fileName: defaultName,
+      data: uint8ArrayToBase64(bytes),
+      isBase64: true,
+    });
   }
 
   const blob = new Blob([bytes], {
@@ -323,6 +348,14 @@ export async function exportQuestionsToJson(questions, defaultName = 'AMT-Questi
       filters: [{ name: 'JSON Files (*.json)', extensions: ['json'] }],
     });
     return !res.canceled;
+  }
+
+  if (isNativeMobile()) {
+    return exportViaNativeShare({
+      fileName: defaultName,
+      data: content,
+      isBase64: false,
+    });
   }
 
   const blob = new Blob([content], { type: 'application/json' });
