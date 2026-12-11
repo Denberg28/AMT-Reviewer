@@ -22,7 +22,6 @@ export const SUBJECT_CATEGORIES = [
 export const SUBJECTS = [
   {
     id: 'air-law',
-    code: 'AMT-C1',
     name: 'Air Law & Airworthiness',
     shortName: 'Air Law',
     category: 'core',
@@ -35,7 +34,6 @@ export const SUBJECTS = [
   },
   {
     id: 'natural-science',
-    code: 'AMT-C2',
     name: 'Natural Science & Aircraft General Knowledge',
     shortName: 'Natural Science',
     category: 'core',
@@ -48,7 +46,6 @@ export const SUBJECTS = [
   },
   {
     id: 'aircraft-engineering',
-    code: 'AMT-C3',
     name: 'Aircraft Engineering',
     shortName: 'Engineering',
     category: 'core',
@@ -61,7 +58,6 @@ export const SUBJECTS = [
   },
   {
     id: 'aircraft-maintenance',
-    code: 'AMT-C4',
     name: 'Aircraft Maintenance',
     shortName: 'Maintenance',
     category: 'core',
@@ -74,7 +70,6 @@ export const SUBJECTS = [
   },
   {
     id: 'human-performance',
-    code: 'AMT-C5',
     name: 'Human Performance',
     shortName: 'Human Perf.',
     category: 'core',
@@ -87,7 +82,6 @@ export const SUBJECTS = [
   },
   {
     id: 'airframe',
-    code: 'AMT-R1',
     name: 'Airframe',
     shortName: 'Airframe',
     category: 'rating',
@@ -100,7 +94,6 @@ export const SUBJECTS = [
   },
   {
     id: 'powerplant',
-    code: 'AMT-R2',
     name: 'Powerplant',
     shortName: 'Powerplant',
     category: 'rating',
@@ -109,12 +102,43 @@ export const SUBJECTS = [
     timeAllocationLabel: '~1 to 1.5 hours',
     minTimeMinutes: 60,
     maxTimeMinutes: 90,
-    description: 'Reciprocating and turbine engines, magneto ignition, compressor stall control, constant-speed propellers, and engine starts.',
+    description: 'Reciprocating and turbine engines, ignition & starting, fuel metering, propellers, lubrication, electrical, and inspection.',
   },
 ];
 
 export function getSubjectById(id) {
   return SUBJECTS.find((s) => s.id === id) || null;
+}
+
+export function resolveSubjectId(input) {
+  if (!input) return null;
+  const cleaned = String(input).trim().toLowerCase();
+  if (!cleaned) return null;
+  const exact = SUBJECTS.find(
+    (s) =>
+      s.id === cleaned ||
+      s.name.toLowerCase() === cleaned ||
+      s.shortName.toLowerCase() === cleaned
+  );
+  if (exact) return exact.id;
+  // Partial / alias matching for user spreadsheets
+  const aliasMap = {
+    'air law': 'air-law',
+    'airworthiness': 'air-law',
+    'natural science': 'natural-science',
+    'aircraft general knowledge': 'natural-science',
+    'general': 'natural-science',
+    'engineering': 'aircraft-engineering',
+    'maintenance': 'aircraft-maintenance',
+    'human factors': 'human-performance',
+    'human performance': 'human-performance',
+    'airframe': 'airframe',
+    'powerplant': 'powerplant',
+  };
+  for (const [alias, id] of Object.entries(aliasMap)) {
+    if (cleaned.includes(alias)) return id;
+  }
+  return null;
 }
 
 export function getCategoryById(id) {

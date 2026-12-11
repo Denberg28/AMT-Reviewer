@@ -4,59 +4,49 @@ A Windows desktop licensure exam reviewer for **Aircraft Maintenance Technicians
 
 ## Subjects & Exam Blueprint
 
-| Subject Category | Subjects Included | Typical Item Count | Typical Allocation | Sample Questions Included |
+| Subject Category | Subject | Typical Item Count | Typical Allocation | Loaded Question Bank |
 | :--- | :--- | :--- | :--- | :--- |
-| **Core Subjects** | Air Law & Airworthiness | 30 items | ~1 hour (60 min) | 5 sample items |
-| **Core Subjects** | Natural Science & Aircraft General Knowledge | 30 items | ~1 hour (60 min) | 5 sample items |
-| **Core Subjects** | Aircraft Engineering | 30 items | ~1 hour (60 min) | 5 sample items |
-| **Core Subjects** | Aircraft Maintenance | 30 items | ~1 hour (60 min) | 5 sample items |
-| **Core Subjects** | Human Performance | 30 items | ~1 hour (60 min) | 5 sample items |
-| **Rating Subjects** | Airframe | 50 items | ~1 to 1.5 hours (90 min) | 5 sample items |
-| **Rating Subjects** | Powerplant | 50 items | ~1 to 1.5 hours (90 min) | 5 sample items |
+| **Core Subjects** | Air Law & Airworthiness | 30 items | ~1 hour (60 min) | Blank (upload via Excel/JSON) |
+| **Core Subjects** | Natural Science & Aircraft General Knowledge | 30 items | ~1 hour (60 min) | Blank (upload via Excel/JSON) |
+| **Core Subjects** | Aircraft Engineering | 30 items | ~1 hour (60 min) | Blank (upload via Excel/JSON) |
+| **Core Subjects** | Aircraft Maintenance | 30 items | ~1 hour (60 min) | Blank (upload via Excel/JSON) |
+| **Core Subjects** | Human Performance | 30 items | ~1 hour (60 min) | Blank (upload via Excel/JSON) |
+| **Rating Subjects** | Airframe | 50 items | ~1 to 1.5 hours (90 min) | Blank (upload via Excel/JSON) |
+| **Rating Subjects** | Powerplant | 50 items | ~1 to 1.5 hours (90 min) | **901 questions** (from `database/POWERPLANT REVIEWER-.2.pdf`) |
 
-> **Total sample test bank:** 35 technically verified AMT questions (5 per subject). Use the built-in **Question Bank Manager** to add more questions or import/export full JSON banks anytime.
+## Excel Dataset Template & Import / Export
+
+A compatible Excel template is included at **`database/AMT-Reviewer-Template.xlsx`** (and can also be downloaded directly from inside the app under **Question Bank → Download Excel Template (.xlsx)**).
+
+### Template Columns (`Questions` Sheet)
+| Column | Required | Notes |
+| :--- | :---: | :--- |
+| `Subject` | Optional* | Subject name (dropdown included on sheet). *If left blank, rows import into the currently selected subject tab.* |
+| `Topic` | Optional | Sub-topic (e.g., `Turbine Engines`, `Hydraulic Systems`) |
+| `Question` | **Yes** | Question stem (supports multi-line statements) |
+| `Choice A` | **Yes** | Option A text |
+| `Choice B` | **Yes** | Option B text |
+| `Choice C` | Optional | Option C text |
+| `Choice D` | Optional | Leave blank for 3-choice FAA/CAAP exams |
+| `Correct Answer` | **Yes** | `A`, `B`, `C`, or `D` (also accepts `1`–`4` or exact answer text) |
+| `Explanation` | Optional | Shown in Study Mode and Review |
+| `Reference` | Optional | Source/handbook citation |
+| `ID` | Optional | Auto-generated if omitted |
+
+- **Import**: Upload `.xlsx`, `.xls`, `.csv`, or `.json` datasets with **Append** or **Replace existing subject** options.
+- **Export**: Export any single subject or the entire question bank to `.xlsx` or `.json`.
+- A full Excel export of the parsed Powerplant dataset is also available at `database/Powerplant-Dataset.xlsx`.
 
 ## Key Features
 
-- **AE Prepware Study & Practice Exam Modes**
-  - **Study Mode**: Instant feedback, detailed technical explanations, PCAR/FAA/ICAO reference citations, live score updates, per-question Retry, and study notes.
-  - **Practice Exam Mode**: Timed testing-center simulation with official exam allocations (60m Core / 90m Rating), proportional sample timers, or custom durations, plus end-of-test score reports.
-- **Hint Feature (Remove 1 Incorrect Answer)**: Press **Hint** (or `H`) to eliminate one incorrect answer choice with a clear visual strike-through.
-- **Retry Feature**:
-  - **Per-Question Retry** (`R`) in Study Mode to clear an attempt and immediately recalculate your live score.
-  - **Retry Missed Questions** after any session or from the History & Analytics screen.
-  - **Retry Full Session** to retake a subject fresh while keeping past attempts logged.
-- **Live Score Updates & Performance Analytics**: Real-time score readout during Study Mode, per-subject accuracy bars, best/latest score tracking, pass/fail thresholds (default 70%), and printable score reports.
-- **Countdown Timer & Pause/Resume**: Official allocation countdown with low-time warnings, elapsed clock, pause/resume privacy curtain, and automatic grading on expiration.
-- **Prepware Utilities**: Question Palette navigator, Flag for Review (`F`), Per-Question Study Notes, Keyword Question Search, Built-in AMT Calculator & Quick Formulas (`Alt+C`), and Question Bank Import/Export (JSON).
-- **Offline Windows Desktop Storage**: Saves all scores, exam history, notes, flags, and custom questions locally in `%APPDATA%\AMT-Reviewer\amt-reviewer-data.json`.
+- **AE Prepware Study & Practice Exam Modes**: Instant feedback & references in Study Mode; timed 30/50-item mock exams in Practice Exam Mode with Topic & Question Count selectors.
+- **Hint Feature (Remove 1 Incorrect Answer)**: Eliminates one incorrect choice (`H`).
+- **Retry Feature**: Per-question Retry (`R`), Retry Missed Questions, and Retry Full Session with live score recalculation.
+- **Live Score Updates & Countdown Timer**: Real-time score readout, official/proportional/custom timers, pause/resume curtain, and printable score reports.
+- **Prepware Utilities**: Question Palette, Flag for Review (`F`), Per-Question Study Notes, Paginated Keyword Search, Built-in AMT Calculator (`Alt+C`), and offline Windows AppData persistence (`%APPDATA%\AMT-Reviewer\amt-reviewer-data.json`).
 
 ## Running & Building on Windows 10 / 11
 
-### Prerequisites
-- [Node.js 20+ or 22+](https://nodejs.org/) installed on Windows.
-
-### Quick Run on Windows
-Double-click **`RUN_WINDOWS.bat`**, or run in Command Prompt / PowerShell:
-```powershell
-npm install
-npm start
-```
-
-### Build Windows Installer (`.exe`) & Portable `.exe`
-Double-click **`BUILD_WINDOWS.bat`**, or run:
-```powershell
-npm install
-npm run dist:win
-```
-The compiled Windows `.exe` installer and portable executable will be output in the `release/` folder. You can also download automated Windows `.exe` builds from the repository's **GitHub Actions** (`Build Windows Installer` workflow).
-
-## Keyboard Shortcuts
-| Shortcut | Action |
-| :--- | :--- |
-| `A` / `B` / `C` / `D` | Select answer choice |
-| `H` | Use Hint (remove 1 incorrect answer) |
-| `R` | Retry current question |
-| `F` | Flag / unflag question for review |
-| `←` / `→` | Previous / Next question |
-| `Alt + C` | Open AMT Calculator & Quick Formulas |
+- **Quick Run**: Double-click `RUN_WINDOWS.bat` (or `npm install && npm start`).
+- **Build Installer & Portable `.exe`**: Double-click `BUILD_WINDOWS.bat` (or `npm install && npm run dist:win`).
+- **GitHub Releases**: Pushing a `v*` tag automatically builds `AMT-Reviewer-<ver>-Setup.exe` and `AMT-Reviewer-<ver>-Portable.exe` via GitHub Actions and publishes them to Releases.

@@ -44,7 +44,7 @@ export async function renderPreferencesView(container) {
             <div class="pref-row">
               <div>
                 <strong>Default Timer Allocation</strong>
-                <p>Choose official exam timing (60m Core / 90m Rating) or proportional timing for the 5-item sample bank.</p>
+                <p>Choose official exam timing (60m Core / 90m Rating) or proportional timing based on the number of items in the session.</p>
               </div>
               <select id="pref-timer" class="form-select pref-select">
                 <option value="official" ${prefs.defaultTimerPreset === 'official' ? 'selected' : ''}>Official Exam Time (60m / 90m)</option>
@@ -70,8 +70,16 @@ export async function renderPreferencesView(container) {
 
             <label class="pref-toggle-row">
               <div>
+                <strong>Re-queue Missed Questions in Study Mode</strong>
+                <p>Automatically repeats missed questions 3–4 items later in the same session to strengthen active recall.</p>
+              </div>
+              <input type="checkbox" id="pref-requeue" ${prefs.requeueMissedInStudy ? 'checked' : ''} />
+            </label>
+
+            <label class="pref-toggle-row">
+              <div>
                 <strong>Allow Per-Question Retry in Study Mode</strong>
-                <p>Show the "Retry Question" button to clear an attempt and recalculate live score.</p>
+                <p>Show the "Retry" button to clear an attempt and recalculate live score.</p>
               </div>
               <input type="checkbox" id="pref-retry-study" ${prefs.allowRetryInStudy ? 'checked' : ''} />
             </label>
@@ -79,7 +87,7 @@ export async function renderPreferencesView(container) {
             <label class="pref-toggle-row">
               <div>
                 <strong>Show Aviation Reference Codes</strong>
-                <p>Display PCAR, FAA-H-8083, ICAO, and AC 43.13-1B reference citations on questions.</p>
+                <p>Display source/handbook citations on questions when available.</p>
               </div>
               <input type="checkbox" id="pref-refs" ${prefs.showReferences ? 'checked' : ''} />
             </label>
@@ -95,7 +103,7 @@ export async function renderPreferencesView(container) {
             <label class="pref-toggle-row">
               <div>
                 <strong>Shuffle Answer Choices</strong>
-                <p>Randomize A/B/C/D order so you master concepts rather than memorizing letters.</p>
+                <p>Randomize option order so you master concepts rather than memorizing letters.</p>
               </div>
               <input type="checkbox" id="pref-shuffle-c" ${prefs.shuffleChoices ? 'checked' : ''} />
             </label>
@@ -112,31 +120,31 @@ export async function renderPreferencesView(container) {
 
         <section class="panel-card">
           <div class="panel-head">
-            <h2>Windows Desktop Data &amp; Maintenance</h2>
+            <h2>Windows Desktop Data &amp; Shortcuts</h2>
           </div>
 
           <div class="storage-info-box">
             <span class="meta-k">Local Data Storage Location</span>
             <code class="storage-path">${storePath}</code>
-            <p class="muted">All exam history, subject accuracy scores, flags, notes, and custom questions are stored offline on your PC.</p>
+            <p class="muted">Scores, spaced-repetition schedules, notes, flags, and imported Excel banks are stored offline on your PC.</p>
           </div>
 
           <div class="shortcut-reference-card">
-            <h3>Windows Keyboard Shortcuts</h3>
+            <h3>Keyboard Flow</h3>
             <div class="shortcut-grid">
               <div><kbd>A</kbd> <kbd>B</kbd> <kbd>C</kbd> <kbd>D</kbd> <span>Select Answer Choice</span></div>
-              <div><kbd>H</kbd> <span>Use Hint (Remove 1 Wrong)</span></div>
+              <div><kbd>Enter</kbd> / <kbd>→</kbd> <span>Advance to Next Question</span></div>
+              <div><kbd>H</kbd> <span>Hint (Remove 1 Wrong)</span></div>
               <div><kbd>R</kbd> <span>Retry Current Question</span></div>
               <div><kbd>F</kbd> <span>Flag / Unflag Question</span></div>
-              <div><kbd>←</kbd> <kbd>→</kbd> <span>Previous / Next Question</span></div>
               <div><kbd>Alt</kbd> + <kbd>C</kbd> <span>Open AMT Calculator</span></div>
             </div>
           </div>
 
           <div class="danger-zone">
             <div>
-              <strong>Reset All Scores &amp; Session History</strong>
-              <p>Clears all attempt statistics, exam history, and flags. Your question bank and notes are preserved.</p>
+              <strong>Reset Scores &amp; Spaced Repetition Data</strong>
+              <p>Clears all mastery boxes, streaks, and exam history. Your question bank and notes are preserved.</p>
             </div>
             <button type="button" class="btn btn-danger btn-sm" id="btn-reset-progress">Reset Progress</button>
           </div>
@@ -148,14 +156,14 @@ export async function renderPreferencesView(container) {
   const bindSelect = (id, key, transform = (v) => v) => {
     container.querySelector(`#${id}`)?.addEventListener('change', (e) => {
       store.updatePreferences({ [key]: transform(e.target.value) });
-      showToast('Preference saved.', 'success', 1600);
+      showToast('Setting saved.', 'success', 1600);
     });
   };
 
   const bindCheck = (id, key) => {
     container.querySelector(`#${id}`)?.addEventListener('change', (e) => {
       store.updatePreferences({ [key]: e.target.checked });
-      showToast('Preference saved.', 'success', 1600);
+      showToast('Setting saved.', 'success', 1600);
     });
   };
 
@@ -163,6 +171,7 @@ export async function renderPreferencesView(container) {
   bindSelect('pref-timer', 'defaultTimerPreset');
   bindCheck('pref-instant', 'instantFeedbackInStudy');
   bindCheck('pref-hint-exam', 'allowHintInExam');
+  bindCheck('pref-requeue', 'requeueMissedInStudy');
   bindCheck('pref-retry-study', 'allowRetryInStudy');
   bindCheck('pref-refs', 'showReferences');
   bindCheck('pref-shuffle-q', 'shuffleQuestions');

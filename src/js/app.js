@@ -47,18 +47,17 @@ function updateSidebarShell() {
   const attEl = document.getElementById('sidebar-attempts');
   const bankEl = document.getElementById('sidebar-bank-count');
 
-  if (accEl) accEl.textContent = overall.overallAccuracy !== null ? `${overall.overallAccuracy}%` : '--%';
-  if (fillEl) fillEl.style.width = `${overall.overallAccuracy ?? 0}%`;
-  if (attEl) attEl.textContent = `${overall.totalSessions} ${overall.totalSessions === 1 ? 'session' : 'sessions'}`;
+  const retentionPct = overall.overallAccuracy;
+  if (accEl) accEl.textContent = retentionPct !== null ? `${retentionPct}%` : '--%';
+  if (fillEl) fillEl.style.width = `${retentionPct ?? 0}%`;
+  if (attEl) attEl.textContent = `${overall.memory.due} due`;
   if (bankEl) bankEl.textContent = `${overall.totalBank} items`;
 
-  // Show Active Session nav button whenever a session is in progress
   const sessionNavBtn = document.getElementById('nav-session');
   if (sessionNavBtn) {
     sessionNavBtn.style.display = store.activeSession ? 'flex' : 'none';
   }
 
-  // Highlight active nav item
   document.querySelectorAll('.nav-item[data-view]').forEach((btn) => {
     const view = btn.dataset.view;
     const isActive =
@@ -67,15 +66,22 @@ function updateSidebarShell() {
     btn.classList.toggle('active', isActive);
   });
 
-  // Update titlebar context text
   const ctxEl = document.getElementById('titlebar-context');
   if (ctxEl) {
     if (store.currentView === 'session' && store.activeSession) {
-      ctxEl.textContent = `${store.activeSession.mode === 'exam' ? 'Practice Exam' : 'Study Mode'} — ${store.activeSession.title}`;
+      ctxEl.textContent = `${store.activeSession.mode === 'exam' ? 'Exam' : 'Study'} · ${store.activeSession.title}`;
     } else if (store.currentView === 'results' && store.lastResult) {
-      ctxEl.textContent = `Score Report — ${store.lastResult.title} (${store.lastResult.percentage}%)`;
+      ctxEl.textContent = `Report · ${store.lastResult.title} (${store.lastResult.percentage}%)`;
+    } else if (store.currentView === 'bank') {
+      ctxEl.textContent = 'Question Bank';
+    } else if (store.currentView === 'history') {
+      ctxEl.textContent = 'Progress & Retention';
+    } else if (store.currentView === 'search') {
+      ctxEl.textContent = 'Search';
+    } else if (store.currentView === 'preferences') {
+      ctxEl.textContent = 'Settings';
     } else {
-      ctxEl.textContent = 'Aircraft Maintenance Technician Licensure Preparation';
+      ctxEl.textContent = 'Study Hub';
     }
   }
 }
@@ -114,7 +120,6 @@ function renderCurrentView() {
 
 function setupKeyboardShortcuts() {
   window.addEventListener('keydown', (e) => {
-    // Ignore shortcuts when typing inside inputs/textareas or modal is open
     const tag = document.activeElement?.tagName;
     const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
     const modalOpen = document.getElementById('modal-root')?.classList.contains('open');
@@ -128,27 +133,32 @@ function setupKeyboardShortcuts() {
     if (isTyping || modalOpen) return;
 
     if (store.currentView === 'session' && store.activeSession && !store.activeSession.timerSnapshot.paused) {
+      const ses = store.activeSession;
       const key = e.key.toLowerCase();
+
       if (['a', 'b', 'c', 'd'].includes(key)) {
         const idx = key.charCodeAt(0) - 97;
         store.selectAnswer(idx);
       } else if (key === 'h') {
         const res = store.useHintOnCurrent();
-        if (res.ok) showToast(`Hint applied: Incorrect choice ${res.letter} removed.`, 'gold');
+        if (res.ok) showToast(`Hint: Choice ${res.letter} removed.`, 'gold');
         else if (res.reason) showToast(res.reason, 'warning');
       } else if (key === 'r') {
         const res = store.retryCurrentQuestion();
-        if (res.ok) showToast('Question reset — try again to update your score.', 'info');
+        if (res.ok) showToast('Question reset — select a new answer.', 'info');
       } else if (key === 'f') {
-        const q = store.activeSession.items[store.activeSession.currentIndex];
+        const q = ses.items[ses.currentIndex];
         if (q) {
           const flagged = store.toggleFlag(q.id);
-          showToast(flagged ? `Question ${q.id} flagged.` : `Flag removed from ${q.id}.`, 'info');
+          showToast(flagged ? `Flagged ${q.id}.` : `Unflagged ${q.id}.`, 'info');
         }
-      } else if (e.key === 'ArrowRight') {
-        store.goToQuestion(store.activeSession.currentIndex + 1);
+      } else if (e.key === 'ArrowRight' || (e.key === 'Enter' && ses.answers[ses.currentIndex]?.selectedIndex !== null)) {
+        if (ses.currentIndex < ses.items.length - 1) {
+          e.preventDefault();
+          store.goToQuestion(ses.currentIndex + 1);
+        }
       } else if (e.key === 'ArrowLeft') {
-        store.goToQuestion(store.activeSession.currentIndex - 1);
+        store.goToQuestion(ses.currentIndex - 1);
       }
     }
   });

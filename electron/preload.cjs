@@ -16,6 +16,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   saveStore: (data) => ipcRenderer.invoke('store:save', data),
   getStorePath: () => ipcRenderer.invoke('store:getPath'),
   printReport: () => ipcRenderer.invoke('app:print'),
+  exportFile: (opts) => ipcRenderer.invoke('dialog:exportFile', opts),
+  importDataset: () => ipcRenderer.invoke('dialog:importDataset'),
   exportJson: (defaultName, content) => ipcRenderer.invoke('dialog:exportJson', { defaultName, content }),
   importJson: () => ipcRenderer.invoke('dialog:importJson'),
 });

@@ -7,17 +7,37 @@ export function openLaunchModal({ defaultMode = 'study', preselectedSubjectIds =
   const modalRoot = document.getElementById('modal-root');
   if (!modalRoot) return;
 
+  const populatedIds = SUBJECTS
+    .filter((s) => store.getQuestionsBySubject(s.id).length > 0)
+    .map((s) => s.id);
+
   let selectedMode = defaultMode;
   let selectedSubjects = new Set(
-    preselectedSubjectIds.length ? preselectedSubjectIds : [SUBJECTS[0].id]
+    preselectedSubjectIds.length
+      ? preselectedSubjectIds
+      : [populatedIds[0] || SUBJECTS[SUBJECTS.length - 1].id]
   );
   let selectedFilter = 'all';
-  let timerPreset = store.data.preferences.defaultTimerPreset || 'official'; // 'official' | 'proportional' | 'custom' | 'untimed'
-  let customMinutes = 30;
+  let selectedTopic = 'all';
+  let itemLimitPreset = 'official'; // 'official' | '25' | '50' | '100' | 'all' | 'custom'
+  let customLimit = 50;
+  let timerPreset = store.data.preferences.defaultTimerPreset || 'official';
+  let customMinutes = 60;
+
+  const getAvailableTopics = () => {
+    if (selectedSubjects.size !== 1) return [];
+    const onlyId = Array.from(selectedSubjects)[0];
+    return store.getTopicsBySubject(onlyId);
+  };
 
   const computePoolCount = () => {
     let pool = store.getAllQuestions().filter((q) => selectedSubjects.has(q.subjectId));
-    if (selectedFilter === 'missed') {
+    if (selectedSubjects.size === 1 && selectedTopic !== 'all') {
+      pool = pool.filter((q) => q.topic === selectedTopic);
+    }
+    if (selectedFilter === 'due') {
+      pool = pool.filter((q) => store.isDueForReview(q.id));
+    } else if (selectedFilter === 'missed') {
       pool = pool.filter((q) => store.data.questionStats[q.id]?.missed);
     } else if (selectedFilter === 'flagged') {
       pool = pool.filter((q) => store.isFlagged(q.id));
@@ -27,7 +47,7 @@ export function openLaunchModal({ defaultMode = 'study', preselectedSubjectIds =
     return pool.length;
   };
 
-  const computeRecommendedTime = () => {
+  const computeMetrics = () => {
     let officialMin = 0;
     let officialItems = 0;
     selectedSubjects.forEach((sid) => {
@@ -38,11 +58,20 @@ export function openLaunchModal({ defaultMode = 'study', preselectedSubjectIds =
       }
     });
     const poolCount = computePoolCount();
-    const proportionalMin = officialItems > 0 && poolCount > 0
-      ? Math.max(2, Math.round((officialMin / officialItems) * poolCount))
-      : Math.max(5, poolCount * 2);
 
-    return { officialMin, officialItems, proportionalMin, poolCount };
+    let sessionItemCount = poolCount;
+    if (itemLimitPreset === 'official') sessionItemCount = Math.min(poolCount, officialItems);
+    else if (itemLimitPreset === '25') sessionItemCount = Math.min(poolCount, 25);
+    else if (itemLimitPreset === '50') sessionItemCount = Math.min(poolCount, 50);
+    else if (itemLimitPreset === '100') sessionItemCount = Math.min(poolCount, 100);
+    else if (itemLimitPreset === 'custom') sessionItemCount = Math.min(poolCount, Math.max(1, Number(customLimit) || 10));
+
+    const proportionalMin =
+      officialItems > 0 && sessionItemCount > 0
+        ? Math.max(2, Math.round((officialMin / officialItems) * sessionItemCount))
+        : Math.max(5, sessionItemCount * 2);
+
+    return { officialMin, officialItems, proportionalMin, poolCount, sessionItemCount };
   };
 
   const closeModal = () => {
@@ -52,7 +81,10 @@ export function openLaunchModal({ defaultMode = 'study', preselectedSubjectIds =
   };
 
   const render = () => {
-    const { officialMin, officialItems, proportionalMin, poolCount } = computeRecommendedTime();
+    const topics = getAvailableTopics();
+    if (!topics.includes(selectedTopic)) selectedTopic = 'all';
+
+    const { officialMin, officialItems, proportionalMin, poolCount, sessionItemCount } = computeMetrics();
 
     let resolvedMinutes = officialMin;
     if (timerPreset === 'proportional') resolvedMinutes = proportionalMin;
@@ -67,7 +99,7 @@ export function openLaunchModal({ defaultMode = 'study', preselectedSubjectIds =
         <div class="modal-header">
           <div>
             <h2 class="modal-title">Configure ${selectedMode === 'exam' ? 'Practice Exam' : 'Study Session'}</h2>
-            <p class="modal-subtitle">Select subjects, question filter, and timer allocation</p>
+            <p class="modal-subtitle">Select subjects, topic, question count, and timer allocation</p>
           </div>
           <button class="icon-btn" data-close-modal aria-label="Close">${icon('x')}</button>
         </div>
@@ -83,7 +115,7 @@ export function openLaunchModal({ defaultMode = 'study', preselectedSubjectIds =
               </button>
               <button type="button" class="mode-card ${selectedMode === 'exam' ? 'active' : ''}" data-mode="exam">
                 <div class="mode-card-head">${icon('exam')} <strong>Practice Exam</strong></div>
-                <span>Timed test-center simulation. Score &amp; explanations revealed after grading.</span>
+                <span>Timed test-center simulation. Score &amp; review revealed after grading.</span>
               </button>
             </div>
           </div>
@@ -93,9 +125,9 @@ export function openLaunchModal({ defaultMode = 'study', preselectedSubjectIds =
             <div class="label-row">
               <label class="form-label">Subjects (${selectedSubjects.size} selected)</label>
               <div class="quick-select-links">
-                <button type="button" class="link-btn" data-select-group="core">Core Only</button>
-                <button type="button" class="link-btn" data-select-group="rating">Rating Only</button>
-                <button type="button" class="link-btn" data-select-group="all">Select All (7)</button>
+                <button type="button" class="link-btn" data-select-group="populated">Populated Only</button>
+                <button type="button" class="link-btn" data-select-group="core">Core</button>
+                <button type="button" class="link-btn" data-select-group="rating">Rating</button>
               </div>
             </div>
             <div class="subject-check-groups">
@@ -112,7 +144,7 @@ export function openLaunchModal({ defaultMode = 'study', preselectedSubjectIds =
                         const checked = selectedSubjects.has(s.id);
                         const qCount = store.getQuestionsBySubject(s.id).length;
                         return `
-                          <label class="sub-check-item ${checked ? 'checked' : ''}">
+                          <label class="sub-check-item ${checked ? 'checked' : ''} ${qCount === 0 ? 'sub-check-empty' : ''}">
                             <input type="checkbox" value="${s.id}" ${checked ? 'checked' : ''} data-subject-checkbox />
                             <span class="sub-check-name">${s.name}</span>
                             <span class="sub-check-meta">${qCount} loaded &bull; ${s.officialTimeMinutes}m exam</span>
@@ -126,23 +158,55 @@ export function openLaunchModal({ defaultMode = 'study', preselectedSubjectIds =
             </div>
           </div>
 
-          <!-- Filter & Timer Row -->
+          <!-- Topic & Filter Row -->
           <div class="launch-two-col">
             <div class="form-group">
               <label class="form-label" for="launch-filter">Question Filter</label>
               <select id="launch-filter" class="form-select">
-                <option value="all" ${selectedFilter === 'all' ? 'selected' : ''}>All Questions in Selected Subjects</option>
-                <option value="missed" ${selectedFilter === 'missed' ? 'selected' : ''}>Missed Questions Only</option>
+                <option value="all" ${selectedFilter === 'all' ? 'selected' : ''}>All Questions in Selection</option>
+                <option value="due" ${selectedFilter === 'due' ? 'selected' : ''}>Due for Review (Spaced Repetition)</option>
+                <option value="missed" ${selectedFilter === 'missed' ? 'selected' : ''}>Missed / Weak Questions Only</option>
                 <option value="flagged" ${selectedFilter === 'flagged' ? 'selected' : ''}>Flagged / Bookmarked Only</option>
-                <option value="unseen" ${selectedFilter === 'unseen' ? 'selected' : ''}>Unseen Questions Only</option>
+                <option value="unseen" ${selectedFilter === 'unseen' ? 'selected' : ''}>New / Unseen Questions Only</option>
               </select>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="launch-topic">Topic Filter</label>
+              <select id="launch-topic" class="form-select" ${topics.length === 0 ? 'disabled' : ''}>
+                <option value="all">All Topics (${topics.length || 'Select 1 subject'})</option>
+                ${topics.map((tp) => `
+                  <option value="${tp.replace(/"/g, '&quot;')}" ${selectedTopic === tp ? 'selected' : ''}>${tp}</option>
+                `).join('')}
+              </select>
+            </div>
+          </div>
+
+          <!-- Question Count & Timer Row -->
+          <div class="launch-two-col">
+            <div class="form-group">
+              <label class="form-label" for="launch-count">Number of Questions</label>
+              <select id="launch-count" class="form-select">
+                <option value="official" ${itemLimitPreset === 'official' ? 'selected' : ''}>Official Exam Count (${Math.min(poolCount, officialItems)} of ${poolCount})</option>
+                <option value="25" ${itemLimitPreset === '25' ? 'selected' : ''}>25 Questions</option>
+                <option value="50" ${itemLimitPreset === '50' ? 'selected' : ''}>50 Questions</option>
+                <option value="100" ${itemLimitPreset === '100' ? 'selected' : ''}>100 Questions</option>
+                <option value="all" ${itemLimitPreset === 'all' ? 'selected' : ''}>All Matching (${poolCount} items)</option>
+                <option value="custom" ${itemLimitPreset === 'custom' ? 'selected' : ''}>Custom Count</option>
+              </select>
+              ${itemLimitPreset === 'custom' ? `
+                <div class="custom-time-row">
+                  <input type="number" id="launch-custom-limit" class="form-input" min="1" max="${Math.max(1, poolCount)}" value="${customLimit}" />
+                  <span>questions</span>
+                </div>
+              ` : ''}
             </div>
 
             <div class="form-group">
               <label class="form-label" for="launch-timer-preset">Time Allocation</label>
               <select id="launch-timer-preset" class="form-select">
                 <option value="official" ${timerPreset === 'official' ? 'selected' : ''}>Official Exam Allocation (${officialMin} min)</option>
-                <option value="proportional" ${timerPreset === 'proportional' ? 'selected' : ''}>Proportional to Loaded Sample (${proportionalMin} min)</option>
+                <option value="proportional" ${timerPreset === 'proportional' ? 'selected' : ''}>Proportional to Item Count (${proportionalMin} min)</option>
                 <option value="custom" ${timerPreset === 'custom' ? 'selected' : ''}>Custom Duration</option>
                 ${selectedMode === 'study' ? `<option value="untimed" ${timerPreset === 'untimed' ? 'selected' : ''}>Untimed (Elapsed Clock Only)</option>` : ''}
               </select>
@@ -158,9 +222,9 @@ export function openLaunchModal({ defaultMode = 'study', preselectedSubjectIds =
           <!-- Summary Strip -->
           <div class="launch-summary">
             <div>
-              <span class="summary-k">Questions Ready</span>
-              <strong class="summary-v">${poolCount} ${poolCount === 1 ? 'item' : 'items'}</strong>
-              <span class="summary-sub">Official spec: ${officialItems} items</span>
+              <span class="summary-k">Session Length</span>
+              <strong class="summary-v">${sessionItemCount} ${sessionItemCount === 1 ? 'item' : 'items'}</strong>
+              <span class="summary-sub">Pool: ${poolCount} available</span>
             </div>
             <div>
               <span class="summary-k">Timer</span>
@@ -177,7 +241,7 @@ export function openLaunchModal({ defaultMode = 'study', preselectedSubjectIds =
 
         <div class="modal-footer">
           <button type="button" class="btn btn-ghost" data-close-modal>Cancel</button>
-          <button type="button" class="btn btn-gold" id="btn-launch-start" ${poolCount === 0 ? 'disabled' : ''}>
+          <button type="button" class="btn btn-gold" id="btn-launch-start" ${sessionItemCount === 0 ? 'disabled' : ''}>
             ${icon('play')} Start ${selectedMode === 'exam' ? 'Practice Exam' : 'Study Session'}
           </button>
         </div>
@@ -201,11 +265,12 @@ export function openLaunchModal({ defaultMode = 'study', preselectedSubjectIds =
     modalRoot.querySelectorAll('[data-select-group]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const grp = btn.dataset.selectGroup;
-        if (grp === 'all') {
-          selectedSubjects = new Set(SUBJECTS.map((s) => s.id));
+        if (grp === 'populated') {
+          selectedSubjects = new Set(populatedIds);
         } else {
           selectedSubjects = new Set(SUBJECTS.filter((s) => s.category === grp).map((s) => s.id));
         }
+        selectedTopic = 'all';
         render();
       });
     });
@@ -214,41 +279,62 @@ export function openLaunchModal({ defaultMode = 'study', preselectedSubjectIds =
       cb.addEventListener('change', () => {
         if (cb.checked) selectedSubjects.add(cb.value);
         else selectedSubjects.delete(cb.value);
+        selectedTopic = 'all';
         render();
       });
     });
 
-    const filterSel = modalRoot.querySelector('#launch-filter');
-    filterSel?.addEventListener('change', () => {
-      selectedFilter = filterSel.value;
+    modalRoot.querySelector('#launch-filter')?.addEventListener('change', (e) => {
+      selectedFilter = e.target.value;
       render();
     });
 
-    const timerSel = modalRoot.querySelector('#launch-timer-preset');
-    timerSel?.addEventListener('change', () => {
-      timerPreset = timerSel.value;
+    modalRoot.querySelector('#launch-topic')?.addEventListener('change', (e) => {
+      selectedTopic = e.target.value;
       render();
     });
 
-    const customInput = modalRoot.querySelector('#launch-custom-min');
-    customInput?.addEventListener('input', () => {
-      customMinutes = Math.max(1, Number(customInput.value) || 1);
+    modalRoot.querySelector('#launch-count')?.addEventListener('change', (e) => {
+      itemLimitPreset = e.target.value;
+      render();
     });
 
-    const startBtn = modalRoot.querySelector('#btn-launch-start');
-    startBtn?.addEventListener('click', () => {
+    modalRoot.querySelector('#launch-custom-limit')?.addEventListener('input', (e) => {
+      customLimit = Math.max(1, Number(e.target.value) || 1);
+    });
+
+    modalRoot.querySelector('#launch-timer-preset')?.addEventListener('change', (e) => {
+      timerPreset = e.target.value;
+      render();
+    });
+
+    modalRoot.querySelector('#launch-custom-min')?.addEventListener('input', (e) => {
+      customMinutes = Math.max(1, Number(e.target.value) || 1);
+    });
+
+    modalRoot.querySelector('#btn-launch-start')?.addEventListener('click', () => {
       if (selectedSubjects.size === 0) {
         showToast('Select at least one subject.', 'warning');
         return;
       }
-      const timeToUse = timerPreset === 'custom'
-        ? Math.max(1, Number(customMinutes) || 10)
-        : resolvedMinutes;
+      const timeToUse =
+        timerPreset === 'custom'
+          ? Math.max(1, Number(customMinutes) || 10)
+          : resolvedMinutes;
+
+      let limitToUse = null;
+      if (itemLimitPreset === 'official') limitToUse = officialItems;
+      else if (itemLimitPreset === '25') limitToUse = 25;
+      else if (itemLimitPreset === '50') limitToUse = 50;
+      else if (itemLimitPreset === '100') limitToUse = 100;
+      else if (itemLimitPreset === 'custom') limitToUse = Math.max(1, Number(customLimit) || 10);
 
       const res = store.startSession({
         mode: selectedMode,
         subjectIds: Array.from(selectedSubjects),
         filter: selectedFilter,
+        topicFilter: selectedTopic,
+        questionLimit: limitToUse,
         timeMinutes: timeToUse,
       });
 

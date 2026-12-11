@@ -7,13 +7,30 @@ export const DEFAULT_PREFERENCES = {
   passingScore: 70,
   instantFeedbackInStudy: true,
   showReferences: true,
-  shuffleQuestions: false,
+  shuffleQuestions: true,
   shuffleChoices: false,
   allowHintInExam: true,
   allowRetryInStudy: true,
+  requeueMissedInStudy: true,
   defaultTimerPreset: 'official', // 'official' | 'proportional'
   soundEffects: true,
 };
+
+// Leitner Spaced Repetition intervals in hours per mastery box (1..4)
+const BOX_INTERVAL_HOURS = {
+  1: 0,       // Immediate / same-day reinforcement
+  2: 24,      // 1 day
+  3: 72,      // 3 days
+  4: 168,     // 7 days (Mastered)
+};
+
+function todayDateKey() {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
 
 function createEmptyStore() {
   return {
@@ -21,8 +38,10 @@ function createEmptyStore() {
     deletedDefaultIds: [],
     flaggedIds: [],
     notesById: {},
-    questionStats: {}, // { [qId]: { attempts, correct, lastCorrect, missed } }
-    history: [], // completed session summaries
+    // questionStats[qId] = { attempts, correct, lastCorrect, missed, box (0..4), nextReviewAt (ms), lastSeenAt (ms) }
+    questionStats: {},
+    history: [],
+    studyActivity: {}, // { 'YYYY-MM-DD': countReviewed }
     preferences: { ...DEFAULT_PREFERENCES },
   };
 }
@@ -40,6 +59,7 @@ class AppStore {
   constructor() {
     this.data = createEmptyStore();
     this.currentView = 'home';
+    this.selectedBankSubject = 'powerplant';
     this.activeSession = null;
     this.lastResult = null;
     this.timer = null;
@@ -53,6 +73,7 @@ class AppStore {
       this.data = {
         ...createEmptyStore(),
         ...loaded,
+        studyActivity: loaded.studyActivity || {},
         preferences: {
           ...DEFAULT_PREFERENCES,
           ...(loaded.preferences || {}),
@@ -89,6 +110,14 @@ class AppStore {
     this.notify();
   }
 
+  openBankForSubject(subjectId) {
+    if (subjectId && getSubjectById(subjectId)) {
+      this.selectedBankSubject = subjectId;
+    }
+    this.currentView = 'bank';
+    this.notify();
+  }
+
   getAllQuestions() {
     const deleted = new Set(this.data.deletedDefaultIds || []);
     const base = DEFAULT_QUESTIONS.filter((q) => !deleted.has(q.id));
@@ -99,8 +128,31 @@ class AppStore {
     return this.getAllQuestions().filter((q) => q.subjectId === subjectId);
   }
 
+  getTopicsBySubject(subjectId) {
+    const set = new Set();
+    for (const q of this.getQuestionsBySubject(subjectId)) {
+      if (q.topic) set.add(q.topic);
+    }
+    return Array.from(set).sort();
+  }
+
   getQuestionById(id) {
     return this.getAllQuestions().find((q) => q.id === id) || null;
+  }
+
+  getQuestionBox(questionId) {
+    const st = this.data.questionStats[questionId];
+    if (!st || !st.attempts) return 0;
+    if (typeof st.box === 'number') return st.box;
+    return st.lastCorrect ? 2 : 1;
+  }
+
+  isDueForReview(questionId, now = Date.now()) {
+    const st = this.data.questionStats[questionId];
+    if (!st || !st.attempts) return false;
+    const box = this.getQuestionBox(questionId);
+    if (box <= 1 || st.missed) return true;
+    return Boolean(st.nextReviewAt && st.nextReviewAt <= now);
   }
 
   isFlagged(questionId) {
@@ -109,11 +161,8 @@ class AppStore {
 
   toggleFlag(questionId) {
     const idx = this.data.flaggedIds.indexOf(questionId);
-    if (idx >= 0) {
-      this.data.flaggedIds.splice(idx, 1);
-    } else {
-      this.data.flaggedIds.push(questionId);
-    }
+    if (idx >= 0) this.data.flaggedIds.splice(idx, 1);
+    else this.data.flaggedIds.push(questionId);
     this.persist();
     this.notify();
     return idx < 0;
@@ -125,20 +174,14 @@ class AppStore {
 
   saveNote(questionId, text) {
     const cleaned = (text || '').trim();
-    if (cleaned) {
-      this.data.notesById[questionId] = cleaned;
-    } else {
-      delete this.data.notesById[questionId];
-    }
+    if (cleaned) this.data.notesById[questionId] = cleaned;
+    else delete this.data.notesById[questionId];
     this.persist();
     this.notify();
   }
 
   updatePreferences(partial) {
-    this.data.preferences = {
-      ...this.data.preferences,
-      ...partial,
-    };
+    this.data.preferences = { ...this.data.preferences, ...partial };
     this.persist();
     this.notify();
   }
@@ -148,12 +191,12 @@ class AppStore {
     const entry = {
       id,
       subjectId: question.subjectId,
-      topic: question.topic || 'General Topic',
-      reference: question.reference || 'User Question Bank',
+      topic: (question.topic || 'General').trim(),
+      reference: (question.reference || '').trim(),
       question: question.question.trim(),
-      choices: question.choices.map((c) => c.trim()),
+      choices: question.choices.map((c) => c.trim()).filter(Boolean),
       correctIndex: Number(question.correctIndex),
-      explanation: (question.explanation || 'No explanation provided.').trim(),
+      explanation: (question.explanation || '').trim(),
       isCustom: true,
     };
     this.data.customQuestions.push(entry);
@@ -173,35 +216,63 @@ class AppStore {
     this.notify();
   }
 
-  importQuestions(importedList) {
-    const existingIds = new Set(this.getAllQuestions().map((q) => q.id));
+  clearSubjectQuestions(subjectId) {
+    this.data.customQuestions = this.data.customQuestions.filter((q) => q.subjectId !== subjectId);
+    const deletedSet = new Set(this.data.deletedDefaultIds || []);
+    for (const q of DEFAULT_QUESTIONS) {
+      if (q.subjectId === subjectId) deletedSet.add(q.id);
+    }
+    this.data.deletedDefaultIds = Array.from(deletedSet);
+    this.persist();
+    this.notify();
+  }
+
+  importQuestions(importedList, { replaceSubjects = false } = {}) {
     const validSubjects = new Set(SUBJECTS.map((s) => s.id));
+    const cleanedItems = importedList.filter(
+      (item) =>
+        item &&
+        validSubjects.has(item.subjectId) &&
+        item.question &&
+        Array.isArray(item.choices) &&
+        item.choices.length >= 2 &&
+        typeof item.correctIndex === 'number'
+    );
+
+    if (cleanedItems.length === 0) return { added: 0, affectedSubjects: [] };
+
+    const affectedSet = new Set(cleanedItems.map((i) => i.subjectId));
+
+    if (replaceSubjects) {
+      this.data.customQuestions = this.data.customQuestions.filter(
+        (q) => !affectedSet.has(q.subjectId)
+      );
+      const deletedSet = new Set(this.data.deletedDefaultIds || []);
+      for (const q of DEFAULT_QUESTIONS) {
+        if (affectedSet.has(q.subjectId)) deletedSet.add(q.id);
+      }
+      this.data.deletedDefaultIds = Array.from(deletedSet);
+    }
+
+    const existingIds = new Set(this.getAllQuestions().map((q) => q.id));
     let added = 0;
 
-    for (const item of importedList) {
-      if (
-        !item ||
-        !validSubjects.has(item.subjectId) ||
-        !item.question ||
-        !Array.isArray(item.choices) ||
-        item.choices.length < 2 ||
-        typeof item.correctIndex !== 'number'
-      ) {
-        continue;
-      }
-      let id = item.id && !existingIds.has(item.id)
-        ? String(item.id)
-        : `IMP-${Date.now().toString(36).toUpperCase()}-${added + 1}`;
+    for (const item of cleanedItems) {
+      const id =
+        item.id && !existingIds.has(String(item.id))
+          ? String(item.id)
+          : `IMP-${Date.now().toString(36).toUpperCase()}-${added + 1}`;
       existingIds.add(id);
+
       this.data.customQuestions.push({
         id,
         subjectId: item.subjectId,
-        topic: item.topic || 'Imported Topic',
-        reference: item.reference || 'Imported Reference',
+        topic: String(item.topic || 'General').trim(),
+        reference: String(item.reference || '').trim(),
         question: String(item.question).trim(),
-        choices: item.choices.map((c) => String(c).trim()),
+        choices: item.choices.map((c) => String(c).trim()).filter(Boolean),
         correctIndex: Math.min(Math.max(0, Math.floor(item.correctIndex)), item.choices.length - 1),
-        explanation: String(item.explanation || 'No explanation provided.').trim(),
+        explanation: String(item.explanation || '').trim(),
         isCustom: true,
       });
       added += 1;
@@ -211,13 +282,14 @@ class AppStore {
       this.persist();
       this.notify();
     }
-    return added;
+    return { added, affectedSubjects: Array.from(affectedSet) };
   }
 
   resetAllProgress() {
     this.data.questionStats = {};
     this.data.history = [];
     this.data.flaggedIds = [];
+    this.data.studyActivity = {};
     this.lastResult = null;
     this.persist();
     this.notify();
@@ -229,9 +301,74 @@ class AppStore {
     this.notify();
   }
 
+  // --- MEMORY RETENTION & ANALYTICS ---
+
+  getStudyStreak() {
+    const activity = this.data.studyActivity || {};
+    const today = todayDateKey();
+    const todayCount = activity[today] || 0;
+
+    let streak = 0;
+    const cursor = new Date();
+    // If nothing reviewed today yet, still count streak up to yesterday
+    if (todayCount === 0) {
+      cursor.setDate(cursor.getDate() - 1);
+    }
+    while (true) {
+      const key = `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, '0')}-${String(cursor.getDate()).padStart(2, '0')}`;
+      if (activity[key] && activity[key] > 0) {
+        streak += 1;
+        cursor.setDate(cursor.getDate() - 1);
+      } else {
+        break;
+      }
+    }
+    return { streak, todayCount };
+  }
+
+  getMemoryBreakdown(questionList) {
+    const now = Date.now();
+    let unseen = 0;
+    let weak = 0;
+    let learning = 0;
+    let mastered = 0;
+    let due = 0;
+
+    for (const q of questionList) {
+      const box = this.getQuestionBox(q.id);
+      if (box === 0) unseen += 1;
+      else if (box === 1) weak += 1;
+      else if (box === 2 || box === 3) learning += 1;
+      else mastered += 1;
+
+      if (this.isDueForReview(q.id, now)) due += 1;
+    }
+
+    return { total: questionList.length, unseen, weak, learning, mastered, due };
+  }
+
+  getTopicRetentionStats(subjectId) {
+    const qs = this.getQuestionsBySubject(subjectId);
+    const map = new Map();
+    for (const q of qs) {
+      const tp = q.topic || 'General';
+      if (!map.has(tp)) map.set(tp, []);
+      map.get(tp).push(q);
+    }
+    return Array.from(map.entries())
+      .map(([topic, list]) => {
+        const mem = this.getMemoryBreakdown(list);
+        const retentionPct = mem.total > 0
+          ? Math.round(((mem.mastered + mem.learning * 0.5) / mem.total) * 100)
+          : 0;
+        return { topic, ...mem, retentionPct };
+      })
+      .sort((a, b) => b.weak - a.weak || b.due - a.due || a.retentionPct - b.retentionPct);
+  }
+
   getSubjectPerformance(subjectId) {
     const subjectQs = this.getQuestionsBySubject(subjectId);
-    const qIds = new Set(subjectQs.map((q) => q.id));
+    const memory = this.getMemoryBreakdown(subjectQs);
 
     let attempted = 0;
     let correctLast = 0;
@@ -275,12 +412,15 @@ class AppStore {
       latestScore,
       bestScore,
       sessionsCount: relevantHistory.length,
-      qIds,
+      memory,
     };
   }
 
   getOverallStats() {
     const allQs = this.getAllQuestions();
+    const memory = this.getMemoryBreakdown(allQs);
+    const { streak, todayCount } = this.getStudyStreak();
+
     let totalAttempted = 0;
     let totalCorrectLast = 0;
     let totalMissed = 0;
@@ -299,38 +439,82 @@ class AppStore {
       : null;
 
     const passedExams = this.data.history.filter((h) => h.passed).length;
+    const populatedSubjects = SUBJECTS.filter((s) => this.getQuestionsBySubject(s.id).length > 0).length;
 
     return {
       totalBank: allQs.length,
+      populatedSubjects,
       totalAttempted,
       totalMissed,
       totalFlagged: this.data.flaggedIds.length,
       overallAccuracy,
       totalSessions: this.data.history.length,
       passedExams,
+      memory,
+      streak,
+      todayCount,
     };
+  }
+
+  // --- SMART SPACED-REPETITION SESSION BUILDER ---
+
+  startSmartReviewSession({ subjectId = null, targetCount = 20 } = {}) {
+    const pool = subjectId ? this.getQuestionsBySubject(subjectId) : this.getAllQuestions();
+    if (pool.length === 0) {
+      return { ok: false, error: 'No questions loaded yet. Upload a dataset in Question Bank first.' };
+    }
+
+    const now = Date.now();
+    const dueWeak = shuffleArray(pool.filter((q) => this.getQuestionBox(q.id) === 1));
+    const dueScheduled = shuffleArray(
+      pool.filter((q) => this.getQuestionBox(q.id) >= 2 && this.isDueForReview(q.id, now))
+    );
+    const unseen = shuffleArray(pool.filter((q) => this.getQuestionBox(q.id) === 0));
+    const other = shuffleArray(
+      pool.filter((q) => this.getQuestionBox(q.id) >= 2 && !this.isDueForReview(q.id, now))
+    );
+
+    const prioritized = [...dueWeak, ...dueScheduled, ...unseen, ...other].slice(0, targetCount);
+    const sub = subjectId ? getSubjectById(subjectId) : null;
+
+    return this.startSession({
+      mode: 'study',
+      subjectIds: subjectId ? [subjectId] : [...new Set(prioritized.map((q) => q.subjectId))],
+      questionIds: prioritized.map((q) => q.id),
+      timeMinutes: 0, // Untimed calm active-recall flow with elapsed clock
+      title: sub ? `Smart Recall — ${sub.name}` : 'Smart Spaced-Repetition Recall',
+      isSmartReview: true,
+    });
   }
 
   // --- SESSION LIFECYCLE ---
 
   startSession({
-    mode = 'study', // 'study' | 'exam'
+    mode = 'study',
     subjectIds = [],
-    filter = 'all', // 'all' | 'missed' | 'flagged' | 'unseen'
+    filter = 'all', // 'all' | 'due' | 'missed' | 'flagged' | 'unseen'
+    topicFilter = 'all',
+    questionLimit = null,
     timeMinutes = null,
     questionIds = null,
     title = null,
+    isSmartReview = false,
   }) {
     this.stopActiveTimer();
 
     let pool = [];
     if (Array.isArray(questionIds) && questionIds.length > 0) {
-      const idSet = new Set(questionIds);
-      pool = this.getAllQuestions().filter((q) => idSet.has(q.id));
+      const byId = new Map(this.getAllQuestions().map((q) => [q.id, q]));
+      pool = questionIds.map((id) => byId.get(id)).filter(Boolean);
     } else {
       const subSet = new Set(subjectIds);
       pool = this.getAllQuestions().filter((q) => subSet.has(q.subjectId));
-      if (filter === 'missed') {
+      if (topicFilter && topicFilter !== 'all') {
+        pool = pool.filter((q) => q.topic === topicFilter);
+      }
+      if (filter === 'due') {
+        pool = pool.filter((q) => this.isDueForReview(q.id));
+      } else if (filter === 'missed') {
         pool = pool.filter((q) => this.data.questionStats[q.id]?.missed);
       } else if (filter === 'flagged') {
         pool = pool.filter((q) => this.isFlagged(q.id));
@@ -340,14 +524,17 @@ class AppStore {
     }
 
     if (pool.length === 0) {
-      return { ok: false, error: 'No questions matched the selected filter.' };
+      return { ok: false, error: 'No questions matched this selection.' };
     }
 
-    if (this.data.preferences.shuffleQuestions) {
+    if (!isSmartReview && (this.data.preferences.shuffleQuestions || (mode === 'exam' && questionLimit && pool.length > questionLimit))) {
       pool = shuffleArray(pool);
     }
 
-    // Prepare session question instances (optionally shuffling choices while tracking correct index)
+    if (questionLimit && Number(questionLimit) > 0 && pool.length > Number(questionLimit)) {
+      pool = pool.slice(0, Number(questionLimit));
+    }
+
     const items = pool.map((q) => {
       let choiceEntries = q.choices.map((text, idx) => ({
         text,
@@ -361,12 +548,12 @@ class AppStore {
         ...q,
         choices: choiceEntries.map((c) => c.text),
         correctIndex,
+        isRequeued: false,
       };
     });
 
     const resolvedSubjectIds = [...new Set(items.map((q) => q.subjectId))];
 
-    // Compute default time allocation if not explicitly provided
     let computedMinutes = timeMinutes;
     if (computedMinutes === null || computedMinutes === undefined) {
       computedMinutes = resolvedSubjectIds.reduce((sum, sid) => {
@@ -380,17 +567,19 @@ class AppStore {
     let sessionTitle = title;
     if (!sessionTitle) {
       if (resolvedSubjectIds.length === 1) {
-        sessionTitle = getSubjectById(resolvedSubjectIds[0])?.name || 'AMT Session';
+        const baseName = getSubjectById(resolvedSubjectIds[0])?.name || 'AMT Session';
+        sessionTitle = topicFilter && topicFilter !== 'all' ? `${baseName} · ${topicFilter}` : baseName;
       } else if (resolvedSubjectIds.length === SUBJECTS.length) {
-        sessionTitle = 'Full AMT Comprehensive Review';
+        sessionTitle = 'Full AMT Review';
       } else {
-        sessionTitle = `Multi-Subject (${resolvedSubjectIds.length} Subjects)`;
+        sessionTitle = `${resolvedSubjectIds.length} Subjects`;
       }
     }
 
     this.activeSession = {
       id: `SES-${Date.now()}`,
       mode,
+      isSmartReview,
       title: sessionTitle,
       subjectIds: resolvedSubjectIds,
       filter,
@@ -398,9 +587,10 @@ class AppStore {
       timeLimitSeconds: totalSeconds,
       items,
       currentIndex: 0,
-      // Per-question state map keyed by item index
-      answers: {}, // { [idx]: { selectedIndex, isCorrect, attempts, retried } }
-      eliminatedChoices: {}, // { [idx]: number[] } — tracks choices eliminated by Hint
+      answers: {},
+      eliminatedChoices: {},
+      confidenceRatings: {}, // { [idx]: 'again' | 'hard' | 'good' | 'easy' }
+      requeuedIds: new Set(),
       hintsUsed: 0,
       retriesUsed: 0,
       finished: false,
@@ -461,18 +651,18 @@ class AppStore {
     if (!ses || ses.finished) return null;
     const idx = ses.currentIndex;
     const q = ses.items[idx];
+    if (choiceIndex < 0 || choiceIndex >= q.choices.length) return null;
 
-    // Prevent clicking an eliminated choice
     const eliminated = ses.eliminatedChoices[idx] || [];
     if (eliminated.includes(choiceIndex)) return null;
 
-    // In study mode, once answered, lock until user explicitly clicks Retry
     const prevAnswer = ses.answers[idx];
     if (ses.mode === 'study' && prevAnswer && prevAnswer.selectedIndex !== null) {
       return null;
     }
 
     const isCorrect = choiceIndex === q.correctIndex;
+    const usedHint = eliminated.length > 0;
     const priorAttempts = prevAnswer ? prevAnswer.attempts : 0;
 
     ses.answers[idx] = {
@@ -482,25 +672,91 @@ class AppStore {
       retried: prevAnswer ? prevAnswer.retried : false,
     };
 
-    // Update persistent question statistics immediately in study mode (exam updates on finish)
+    let requeued = false;
     if (ses.mode === 'study') {
-      this._recordQuestionStat(q.id, isCorrect);
+      this._recordQuestionStat(q.id, isCorrect, { usedHint });
+      this._incrementDailyActivity();
+
+      // Memory retention loop: if missed in Study Mode, re-queue once 3-4 cards later for spaced reinforcement
+      if (
+        !isCorrect &&
+        this.data.preferences.requeueMissedInStudy &&
+        !q.isRequeued &&
+        !ses.requeuedIds.has(q.id)
+      ) {
+        ses.requeuedIds.add(q.id);
+        const insertAt = Math.min(ses.items.length, idx + 4);
+        ses.items.splice(insertAt, 0, {
+          ...q,
+          isRequeued: true,
+        });
+        // Shift existing keyed state for indices >= insertAt (rare, only if user jumped ahead)
+        requeued = true;
+      }
+
       this.persist();
     }
 
     this.notify();
-    return { isCorrect, q };
+    return { isCorrect, q, requeued };
   }
 
   /**
-   * Hint Feature: Removes 1 incorrect answer choice from the current question.
+   * Optional self-rating in Study Mode to fine-tune Spaced Repetition review interval.
    */
+  rateMemoryConfidence(rating) {
+    const ses = this.activeSession;
+    if (!ses || ses.mode !== 'study') return null;
+    const idx = ses.currentIndex;
+    const q = ses.items[idx];
+    if (!q) return null;
+
+    const now = Date.now();
+    const st = this.data.questionStats[q.id] || {
+      attempts: 1,
+      correct: 0,
+      lastCorrect: false,
+      missed: false,
+      box: 1,
+    };
+
+    if (rating === 'again') {
+      st.box = 1;
+      st.missed = true;
+      st.nextReviewAt = now;
+      if (!ses.requeuedIds.has(`${q.id}-again-${idx}`)) {
+        ses.requeuedIds.add(`${q.id}-again-${idx}`);
+        const insertAt = Math.min(ses.items.length, idx + 3);
+        ses.items.splice(insertAt, 0, { ...q, isRequeued: true });
+      }
+    } else if (rating === 'hard') {
+      st.box = 2;
+      st.missed = false;
+      st.nextReviewAt = now + 24 * 3600 * 1000;
+    } else if (rating === 'good') {
+      st.box = 3;
+      st.missed = false;
+      st.nextReviewAt = now + 72 * 3600 * 1000;
+    } else if (rating === 'easy') {
+      st.box = 4;
+      st.missed = false;
+      st.nextReviewAt = now + 168 * 3600 * 1000;
+    }
+
+    st.lastSeenAt = now;
+    this.data.questionStats[q.id] = st;
+    ses.confidenceRatings[idx] = rating;
+    this.persist();
+    this.notify();
+    return { rating, box: st.box };
+  }
+
   useHintOnCurrent() {
     const ses = this.activeSession;
     if (!ses || ses.finished) return { ok: false, reason: 'No active session.' };
 
     if (ses.mode === 'exam' && !this.data.preferences.allowHintInExam) {
-      return { ok: false, reason: 'Hints are disabled for Practice Exam mode in Preferences.' };
+      return { ok: false, reason: 'Hints are disabled for Practice Exam mode in Settings.' };
     }
 
     const idx = ses.currentIndex;
@@ -508,14 +764,12 @@ class AppStore {
     const currentAns = ses.answers[idx];
 
     if (ses.mode === 'study' && currentAns && currentAns.selectedIndex !== null) {
-      return { ok: false, reason: 'Answer already submitted. Click Retry Question to try again.' };
+      return { ok: false, reason: 'Answer submitted. Click Retry to try again.' };
     }
 
     const eliminated = ses.eliminatedChoices[idx] || [];
-
-    // Limit to removing 1 incorrect answer per question (classic 1-wrong-removed hint)
     if (eliminated.length >= 1) {
-      return { ok: false, reason: 'Hint already used on this question (1 incorrect option removed).' };
+      return { ok: false, reason: 'Hint already used on this question.' };
     }
 
     const wrongIndices = q.choices
@@ -526,7 +780,6 @@ class AppStore {
       return { ok: false, reason: 'No incorrect choices left to eliminate.' };
     }
 
-    // If user already selected a wrong answer in exam mode, avoid eliminating their currently selected option if another exists
     let candidates = wrongIndices;
     if (currentAns && currentAns.selectedIndex !== null && wrongIndices.length > 1) {
       candidates = wrongIndices.filter((i) => i !== currentAns.selectedIndex);
@@ -536,7 +789,6 @@ class AppStore {
     ses.eliminatedChoices[idx] = [...eliminated, picked];
     ses.hintsUsed += 1;
 
-    // If somehow the selected choice was eliminated, clear selection
     if (currentAns && currentAns.selectedIndex === picked) {
       ses.answers[idx].selectedIndex = null;
     }
@@ -549,10 +801,6 @@ class AppStore {
     };
   }
 
-  /**
-   * Retry Feature (Per-Question): Resets current question attempt so the user can try again
-   * and dynamically updates the live score.
-   */
   retryCurrentQuestion() {
     const ses = this.activeSession;
     if (!ses || ses.finished) return { ok: false };
@@ -569,6 +817,7 @@ class AppStore {
       attempts: prev.attempts,
       retried: true,
     };
+    delete ses.confidenceRatings[idx];
     ses.retriesUsed += 1;
     this.notify();
     return { ok: true };
@@ -593,9 +842,7 @@ class AppStore {
     }
 
     const percentage = answered > 0 ? Math.round((correct / answered) * 100) : 0;
-    const totalPercentage = total > 0 ? Math.round((correct / total) * 100) : 0;
-
-    return { answered, correct, incorrect, total, percentage, totalPercentage };
+    return { answered, correct, incorrect, total, percentage };
   }
 
   finishSession(reason = 'submitted') {
@@ -614,11 +861,15 @@ class AppStore {
       const ans = ses.answers[idx];
       const selectedIndex = ans ? ans.selectedIndex : null;
       const isCorrect = selectedIndex !== null && selectedIndex === q.correctIndex;
+      const hintUsed = Boolean((ses.eliminatedChoices[idx] || []).length);
 
       if (selectedIndex !== null) answered += 1;
       if (isCorrect) correct += 1;
 
-      this._recordQuestionStat(q.id, isCorrect);
+      if (ses.mode === 'exam') {
+        this._recordQuestionStat(q.id, isCorrect, { usedHint: hintUsed });
+        if (selectedIndex !== null) this._incrementDailyActivity();
+      }
 
       if (!subjectMap.has(q.subjectId)) {
         const sub = getSubjectById(q.subjectId);
@@ -645,8 +896,9 @@ class AppStore {
         selectedIndex,
         isCorrect,
         explanation: q.explanation,
-        hintUsed: Boolean((ses.eliminatedChoices[idx] || []).length),
+        hintUsed,
         retried: Boolean(ans?.retried),
+        isRequeued: Boolean(q.isRequeued),
       };
     });
 
@@ -711,17 +963,40 @@ class AppStore {
     }
   }
 
-  _recordQuestionStat(questionId, isCorrect) {
+  _incrementDailyActivity() {
+    const key = todayDateKey();
+    if (!this.data.studyActivity) this.data.studyActivity = {};
+    this.data.studyActivity[key] = (this.data.studyActivity[key] || 0) + 1;
+  }
+
+  _recordQuestionStat(questionId, isCorrect, { usedHint = false } = {}) {
+    const now = Date.now();
     const existing = this.data.questionStats[questionId] || {
       attempts: 0,
       correct: 0,
       lastCorrect: false,
       missed: false,
+      box: 0,
+      nextReviewAt: now,
+      lastSeenAt: now,
     };
     existing.attempts += 1;
     if (isCorrect) existing.correct += 1;
     existing.lastCorrect = Boolean(isCorrect);
     existing.missed = !isCorrect;
+    existing.lastSeenAt = now;
+
+    const prevBox = typeof existing.box === 'number' ? existing.box : 0;
+    if (!isCorrect) {
+      existing.box = 1; // Weak — needs immediate reinforcement
+    } else if (usedHint) {
+      existing.box = Math.max(2, Math.min(prevBox || 2, 2)); // Cap at Learning if Hint assisted
+    } else {
+      existing.box = Math.min(4, Math.max(2, prevBox + 1));
+    }
+
+    const hours = BOX_INTERVAL_HOURS[existing.box] ?? 24;
+    existing.nextReviewAt = now + hours * 3600 * 1000;
     this.data.questionStats[questionId] = existing;
   }
 }

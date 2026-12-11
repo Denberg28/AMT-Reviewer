@@ -6,6 +6,8 @@ import { showToast } from '../components/toast.js';
 let searchQuery = '';
 let searchSubject = 'all';
 let searchTag = 'all'; // 'all' | 'flagged' | 'missed' | 'noted'
+let searchPage = 1;
+const PAGE_SIZE = 50;
 
 export function renderSearchView(container) {
   const all = store.getAllQuestions();
@@ -32,6 +34,10 @@ export function renderSearchView(container) {
     return hay.includes(qLower);
   });
 
+  const totalPages = Math.max(1, Math.ceil(matches.length / PAGE_SIZE));
+  if (searchPage > totalPages) searchPage = totalPages;
+  const start = (searchPage - 1) * PAGE_SIZE;
+  const pageMatches = matches.slice(start, start + PAGE_SIZE);
   const letters = ['A', 'B', 'C', 'D', 'E', 'F'];
 
   container.innerHTML = `
@@ -39,10 +45,10 @@ export function renderSearchView(container) {
       <div class="page-header">
         <div>
           <h1 class="page-title">Prepware Question Search</h1>
-          <p class="page-subtitle">Search across questions, answers, explanations, references, and personal notes.</p>
+          <p class="page-subtitle">Search across questions, answers, explanations, topics, references, and personal notes.</p>
         </div>
         <button class="btn btn-gold" id="btn-study-search-results" ${matches.length === 0 ? 'disabled' : ''}>
-          ${icon('play')} Study Results (${matches.length})
+          ${icon('play')} Study Results (${Math.min(matches.length, 50)}${matches.length > 50 ? ' of ' + matches.length : ''})
         </button>
       </div>
 
@@ -54,15 +60,16 @@ export function renderSearchView(container) {
               type="text"
               id="search-keyword-input"
               class="form-input search-input"
-              placeholder="Search keyword, reference (e.g., PCAR, Skydrol, Bernoulli, magneto, 37 degrees)..."
+              placeholder="Search keyword, topic, or ID (e.g., magneto, turbine, propeller, carburetor, oil)..."
               value="${searchQuery.replace(/"/g, '&quot;')}"
             />
           </div>
           <select id="search-subject-select" class="form-select">
             <option value="all">All Subjects (${all.length})</option>
-            ${SUBJECTS.map((s) => `
-              <option value="${s.id}" ${searchSubject === s.id ? 'selected' : ''}>${s.name}</option>
-            `).join('')}
+            ${SUBJECTS.map((s) => {
+              const cnt = store.getQuestionsBySubject(s.id).length;
+              return `<option value="${s.id}" ${searchSubject === s.id ? 'selected' : ''}>${s.name} (${cnt})</option>`;
+            }).join('')}
           </select>
           <select id="search-tag-select" class="form-select">
             <option value="all" ${searchTag === 'all' ? 'selected' : ''}>All Items</option>
@@ -73,12 +80,23 @@ export function renderSearchView(container) {
         </div>
       </section>
 
-      <div class="search-results-count">Showing <strong>${matches.length}</strong> of ${all.length} questions</div>
+      <div class="search-results-bar">
+        <div class="search-results-count">
+          Showing <strong>${matches.length === 0 ? 0 : start + 1}–${Math.min(start + PAGE_SIZE, matches.length)}</strong> of <strong>${matches.length}</strong> matching questions (${all.length} total in bank)
+        </div>
+        ${totalPages > 1 ? `
+          <div class="pager-controls">
+            <button type="button" class="btn btn-ghost btn-xs" id="btn-search-prev" ${searchPage <= 1 ? 'disabled' : ''}>Prev</button>
+            <span class="mono muted">Page ${searchPage} / ${totalPages}</span>
+            <button type="button" class="btn btn-ghost btn-xs" id="btn-search-next" ${searchPage >= totalPages ? 'disabled' : ''}>Next</button>
+          </div>
+        ` : ''}
+      </div>
 
       <div class="search-results-list">
-        ${matches.length === 0 ? `
+        ${pageMatches.length === 0 ? `
           <div class="panel-card empty-state">No questions matched your search filter.</div>
-        ` : matches.map((q) => {
+        ` : pageMatches.map((q) => {
           const sub = getSubjectById(q.subjectId);
           const note = store.getNote(q.id);
           const flagged = store.isFlagged(q.id);
@@ -97,8 +115,8 @@ export function renderSearchView(container) {
                 <div class="search-correct-ans">
                   <strong>Answer (${letters[q.correctIndex]}):</strong> ${q.choices[q.correctIndex]}
                 </div>
-                <p class="search-exp">${q.explanation}</p>
-                <div class="exp-ref">Reference: ${q.reference}</div>
+                ${q.explanation ? `<p class="search-exp">${q.explanation}</p>` : ''}
+                ${q.reference ? `<div class="exp-ref">Reference: ${q.reference}</div>` : ''}
                 ${note ? `<div class="search-note"><strong>Your Note:</strong> ${note}</div>` : ''}
               </div>
             </details>
@@ -111,6 +129,7 @@ export function renderSearchView(container) {
   const input = container.querySelector('#search-keyword-input');
   input?.addEventListener('input', (e) => {
     searchQuery = e.target.value;
+    searchPage = 1;
     const pos = e.target.selectionStart;
     renderSearchView(container);
     const nextInput = container.querySelector('#search-keyword-input');
@@ -122,19 +141,32 @@ export function renderSearchView(container) {
 
   container.querySelector('#search-subject-select')?.addEventListener('change', (e) => {
     searchSubject = e.target.value;
+    searchPage = 1;
     renderSearchView(container);
   });
 
   container.querySelector('#search-tag-select')?.addEventListener('change', (e) => {
     searchTag = e.target.value;
+    searchPage = 1;
+    renderSearchView(container);
+  });
+
+  container.querySelector('#btn-search-prev')?.addEventListener('click', () => {
+    searchPage = Math.max(1, searchPage - 1);
+    renderSearchView(container);
+  });
+
+  container.querySelector('#btn-search-next')?.addEventListener('click', () => {
+    searchPage = Math.min(totalPages, searchPage + 1);
     renderSearchView(container);
   });
 
   container.querySelector('#btn-study-search-results')?.addEventListener('click', () => {
+    const subset = matches.slice(0, 50);
     const res = store.startSession({
       mode: 'study',
-      questionIds: matches.map((m) => m.id),
-      timeMinutes: Math.max(5, matches.length * 2),
+      questionIds: subset.map((m) => m.id),
+      timeMinutes: Math.max(10, subset.length * 2),
       title: searchQuery ? `Search Study: "${searchQuery}"` : 'Filtered Question Study',
     });
     if (!res.ok) showToast(res.error, 'warning');

@@ -99,17 +99,9 @@ ipcMain.handle('window:close', () => {
 });
 
 // Persistent Local File Storage IPC (%APPDATA%/AMT-Reviewer/amt-reviewer-data.json)
-ipcMain.handle('store:load', () => {
-  return readLocalStore();
-});
-
-ipcMain.handle('store:save', (_event, payload) => {
-  return writeLocalStore(payload);
-});
-
-ipcMain.handle('store:getPath', () => {
-  return getStorePath();
-});
+ipcMain.handle('store:load', () => readLocalStore());
+ipcMain.handle('store:save', (_event, payload) => writeLocalStore(payload));
+ipcMain.handle('store:getPath', () => getStorePath());
 
 // Print Score Report
 ipcMain.handle('app:print', () => {
@@ -118,7 +110,51 @@ ipcMain.handle('app:print', () => {
   return { ok: true };
 });
 
-// Native File Dialogs for Import/Export Question Bank
+// Native File Dialogs for Excel (.xlsx/.xls), CSV, and JSON Import/Export
+ipcMain.handle('dialog:exportFile', async (_event, { defaultName, content, encoding = 'utf8', filters }) => {
+  if (!mainWindow) return { canceled: true };
+  const result = await dialog.showSaveDialog(mainWindow, {
+    title: 'Export File',
+    defaultPath: defaultName || 'amt-questions.xlsx',
+    filters: filters || [
+      { name: 'Excel Workbook (*.xlsx)', extensions: ['xlsx'] },
+      { name: 'JSON Files (*.json)', extensions: ['json'] },
+      { name: 'CSV Files (*.csv)', extensions: ['csv'] },
+    ],
+  });
+  if (result.canceled || !result.filePath) return { canceled: true };
+  if (encoding === 'base64') {
+    fs.writeFileSync(result.filePath, Buffer.from(content, 'base64'));
+  } else {
+    fs.writeFileSync(result.filePath, content, 'utf-8');
+  }
+  return { canceled: false, filePath: result.filePath };
+});
+
+ipcMain.handle('dialog:importDataset', async () => {
+  if (!mainWindow) return { canceled: true };
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Import Question Dataset (Excel, CSV, or JSON)',
+    properties: ['openFile'],
+    filters: [
+      { name: 'Supported Datasets (*.xlsx, *.xls, *.csv, *.json)', extensions: ['xlsx', 'xls', 'csv', 'json'] },
+      { name: 'Excel Spreadsheets (*.xlsx, *.xls)', extensions: ['xlsx', 'xls'] },
+      { name: 'CSV Files (*.csv)', extensions: ['csv'] },
+      { name: 'JSON Files (*.json)', extensions: ['json'] },
+    ],
+  });
+  if (result.canceled || !result.filePaths?.length) return { canceled: true };
+  const filePath = result.filePaths[0];
+  const buf = fs.readFileSync(filePath);
+  return {
+    canceled: false,
+    filePath,
+    fileName: path.basename(filePath),
+    base64: buf.toString('base64'),
+  };
+});
+
+// Backward-compatible JSON helpers
 ipcMain.handle('dialog:exportJson', async (_event, { defaultName, content }) => {
   if (!mainWindow) return { canceled: true };
   const result = await dialog.showSaveDialog(mainWindow, {

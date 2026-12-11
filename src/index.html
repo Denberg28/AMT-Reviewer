@@ -3,25 +3,24 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="AMT Reviewer — Prepware-patterned Aircraft Maintenance Technician licensure exam reviewer for Windows covering Core and Rating subjects." />
-  <title>AMT Reviewer — Windows Prepware Edition</title>
+  <meta name="description" content="AMT Reviewer — Minimalist Windows licensure exam reviewer with spaced repetition and AE Prepware features." />
+  <title>AMT Reviewer</title>
   <link rel="icon" type="image/png" href="./assets/icon.png" />
   <link rel="stylesheet" href="./styles/main.css" />
 </head>
 <body>
   <div id="app-shell" class="app-shell">
-    <!-- Custom Windows Titlebar -->
+    <!-- Minimal Windows Titlebar -->
     <header class="titlebar" id="titlebar">
       <div class="titlebar-left">
-        <img src="./assets/icon.png" alt="AMT Reviewer Logo" class="titlebar-icon" />
+        <img src="./assets/icon.png" alt="AMT" class="titlebar-icon" />
         <span class="titlebar-title">AMT Reviewer</span>
-        <span class="titlebar-badge">WINDOWS PREPWARE EDITION</span>
       </div>
       <div class="titlebar-center" id="titlebar-context">
-        Aircraft Maintenance Technician Licensure Preparation
+        Study Hub
       </div>
       <div class="titlebar-controls" id="titlebar-controls">
-        <button class="win-btn" id="btn-calc-shortcut" title="Aviation Calculator (Alt+C)" aria-label="Open Calculator">
+        <button class="win-btn" id="btn-calc-shortcut" title="Calculator &amp; Formulas (Alt+C)" aria-label="Open Calculator">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="11" x2="8.01" y2="11"/><line x1="12" y1="11" x2="12.01" y2="11"/><line x1="16" y1="11" x2="16.01" y2="11"/><line x1="8" y1="15" x2="8.01" y2="15"/><line x1="12" y1="15" x2="12.01" y2="15"/><line x1="16" y1="15" x2="16.01" y2="15"/><line x1="8" y1="19" x2="16" y2="19"/></svg>
         </button>
         <button class="win-btn win-desktop-only" id="win-min" title="Minimize" aria-label="Minimize">
@@ -38,20 +37,20 @@
 
     <!-- Main Desktop Workspace -->
     <div class="workspace">
-      <!-- Left Prepware Navigation Rail -->
+      <!-- Minimal Left Navigation Rail -->
       <aside class="sidebar" id="sidebar" aria-label="Primary Navigation">
         <div class="sidebar-brand">
-          <img src="./assets/icon.png" alt="AMT Crest" class="brand-crest" />
+          <img src="./assets/icon.png" alt="AMT" class="brand-crest" />
           <div class="brand-text">
-            <div class="brand-name">AMT Prepware</div>
-            <div class="brand-sub">Core &amp; Rating Reviewer</div>
+            <div class="brand-name">AMT Reviewer</div>
+            <div class="brand-sub">Active Recall Suite</div>
           </div>
         </div>
 
         <nav class="sidebar-nav" id="sidebar-nav">
           <button class="nav-item active" data-view="home" id="nav-home">
             <span class="nav-icon" data-icon="home"></span>
-            <span class="nav-label">Subjects &amp; Launch</span>
+            <span class="nav-label">Study Hub</span>
           </button>
           <button class="nav-item" data-view="session" id="nav-session" style="display:none;">
             <span class="nav-icon" data-icon="play"></span>
@@ -60,11 +59,11 @@
           </button>
           <button class="nav-item" data-view="history" id="nav-history">
             <span class="nav-icon" data-icon="chart"></span>
-            <span class="nav-label">Scores &amp; History</span>
+            <span class="nav-label">Progress</span>
           </button>
           <button class="nav-item" data-view="search" id="nav-search">
             <span class="nav-icon" data-icon="search"></span>
-            <span class="nav-label">Question Search</span>
+            <span class="nav-label">Search</span>
           </button>
           <button class="nav-item" data-view="bank" id="nav-bank">
             <span class="nav-icon" data-icon="database"></span>
@@ -72,26 +71,23 @@
           </button>
           <button class="nav-item" data-view="preferences" id="nav-preferences">
             <span class="nav-icon" data-icon="settings"></span>
-            <span class="nav-label">Preferences</span>
+            <span class="nav-label">Settings</span>
           </button>
         </nav>
 
         <div class="sidebar-footer">
           <div class="readiness-box" id="sidebar-readiness">
             <div class="readiness-row">
-              <span>Overall Accuracy</span>
+              <span>Retention</span>
               <strong id="sidebar-accuracy">--%</strong>
             </div>
             <div class="readiness-bar">
               <div class="readiness-fill" id="sidebar-accuracy-fill" style="width: 0%"></div>
             </div>
             <div class="readiness-meta">
-              <span id="sidebar-attempts">0 exams</span>
-              <span id="sidebar-bank-count">35 items</span>
+              <span id="sidebar-attempts">0 due</span>
+              <span id="sidebar-bank-count">0 items</span>
             </div>
-          </div>
-          <div class="shortcut-hint">
-            <span>Shortcuts: <kbd>A-D</kbd> Answer &bull; <kbd>H</kbd> Hint &bull; <kbd>R</kbd> Retry</span>
           </div>
         </div>
       </aside>

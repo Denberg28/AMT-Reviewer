@@ -43,22 +43,18 @@ jobs:
           files: |
             release/*.exe
           body: |
-            ## AMT Reviewer ${{ github.ref_name }} — Windows Prepware Edition
+            ## AMT Reviewer ${{ github.ref_name }} — Windows Edition
 
-            Aircraft Maintenance Technician licensure exam reviewer for Windows 10/11 patterned after AE Prepware, styled in White, Navy Blue, and Golden Yellow.
+            Minimalist Aircraft Maintenance Technician licensure exam reviewer for Windows 10/11 patterned after AE Prepware, styled in White, Navy Blue, and Golden Yellow with built-in Spaced Repetition memory retention.
 
             ### Downloads
-            - **AMT-Reviewer-1.0.0-Setup.exe** — Standard Windows x64 installer (Desktop & Start Menu shortcuts)
-            - **AMT-Reviewer-1.0.0-Portable.exe** — Standalone portable Windows executable (no installation required)
+            - **Setup Installer (`*-Setup.exe`)** — Standard Windows x64 installer with Desktop & Start Menu shortcuts
+            - **Portable (`*-Portable.exe`)** — Standalone Windows x64 executable (no installation required)
 
-            ### Included Subjects (5 Sample Questions Each — 35 Total)
-            - **Core Subjects** (`30 items` typical | `~1 hour` allocation): Air Law & Airworthiness, Natural Science & Aircraft General Knowledge, Aircraft Engineering, Aircraft Maintenance, Human Performance
-            - **Rating Subjects** (`50 items` typical | `~1 to 1.5 hours` allocation): Airframe, Powerplant
-
-            ### Features
-            - Study Mode & Timed Practice Exam Mode
-            - Hint feature (removes 1 incorrect answer choice)
-            - Per-question Retry, Retry Missed Questions, and Retry Full Session
-            - Live score updates, countdown timer with pause/resume, and printable score reports
-            - Question Search, Flagging, Study Notes, Built-in AMT Calculator, and JSON Question Bank Import/Export
+            ### What's Included
+            - **Powerplant Question Bank**: **901 verified questions** parsed from `database/POWERPLANT REVIEWER-.2.pdf` across 12 topics (bold answers automatically keyed).
+            - **Clean Blank Questionnaires**: Air Law & Airworthiness, Natural Science & Aircraft General Knowledge, Aircraft Engineering, Aircraft Maintenance, Human Performance, and Airframe start blank and ready for dataset uploads (subject code prefixes removed).
+            - **Compatible Excel Template & Import/Export**: Download `AMT-Reviewer-Template.xlsx` inside the app (or from `database/`), import `.xlsx`/`.xls`/`.csv`/`.json` (Append or Replace), and export per-subject or full banks to Excel/JSON.
+            - **Memory Retention Workflow**: Leitner 4-box Spaced Repetition (`New` / `Weak` / `Learning` / `Mastered`), Smart Recall sessions, automatic missed-question re-queueing in Study Mode, confidence scheduling (`Again / Hard / Good / Easy`), topic-level retention breakdown, and daily study streak.
+            - **Minimalist Focus UI**: Distraction-free centered reading canvas with collapsible Question Grid, `Hint (-1 Wrong)`, `Retry`, live score updates, countdown timer, notes, flagging, and built-in AMT Calculator.
           make_latest: true

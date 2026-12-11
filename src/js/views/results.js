@@ -161,10 +161,12 @@ export function renderResultsView(container) {
                 }).join('')}
               </div>
 
-              <div class="review-explanation">
-                <strong>Explanation:</strong> ${d.explanation}
-                <div class="exp-ref">Ref: ${d.reference}</div>
-              </div>
+              ${(d.explanation || d.reference) ? `
+                <div class="review-explanation">
+                  ${d.explanation ? `<div><strong>Explanation:</strong> ${d.explanation}</div>` : ''}
+                  ${d.reference ? `<div class="exp-ref">Ref: ${d.reference}</div>` : ''}
+                </div>
+              ` : ''}
             </article>
           `).join('')}
         </div>
