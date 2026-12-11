@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect x="8" y="8" width="496" height="496" rx="108" fill="#0B1F44"/>
+  <rect x="23" y="23" width="466" height="466" rx="88" fill="#102A5C" stroke="#F2B705" stroke-width="12"/>
+  <text x="256" y="295" text-anchor="middle" fill="#FFFFFF" font-family="Segoe UI, DejaVu Sans, Arial, sans-serif" font-weight="800" font-size="162" letter-spacing="4">AMT</text>
+  <rect x="106" y="334" width="300" height="18" rx="9" fill="#F2B705"/>
+</svg>

@@ -1,0 +1,178 @@
+import { store } from '../state.js';
+import { isElectronDesktop } from '../storage.js';
+import { showToast } from '../components/toast.js';
+
+export async function renderPreferencesView(container) {
+  const prefs = store.data.preferences;
+  let storePath = 'Browser LocalStorage (Web Preview Mode)';
+  if (isElectronDesktop()) {
+    try {
+      storePath = await window.electronAPI.getStorePath();
+    } catch {
+      storePath = '%APPDATA%\\AMT-Reviewer\\amt-reviewer-data.json';
+    }
+  }
+
+  container.innerHTML = `
+    <div class="view-page prefs-page">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Prepware Preferences</h1>
+          <p class="page-subtitle">Customize study feedback, exam simulation rules, timer presets, and local Windows data.</p>
+        </div>
+      </div>
+
+      <div class="prefs-grid">
+        <section class="panel-card">
+          <div class="panel-head">
+            <h2>Study &amp; Exam Rules</h2>
+          </div>
+
+          <div class="pref-list">
+            <div class="pref-row">
+              <div>
+                <strong>Passing Score Threshold</strong>
+                <p>Minimum score required to mark an exam or subject as Passed (CAAP/FAA standard is 70%).</p>
+              </div>
+              <select id="pref-passing" class="form-select pref-select">
+                <option value="70" ${prefs.passingScore === 70 ? 'selected' : ''}>70% (Standard)</option>
+                <option value="75" ${prefs.passingScore === 75 ? 'selected' : ''}>75%</option>
+                <option value="80" ${prefs.passingScore === 80 ? 'selected' : ''}>80% (Endorsement)</option>
+              </select>
+            </div>
+
+            <div class="pref-row">
+              <div>
+                <strong>Default Timer Allocation</strong>
+                <p>Choose official exam timing (60m Core / 90m Rating) or proportional timing for the 5-item sample bank.</p>
+              </div>
+              <select id="pref-timer" class="form-select pref-select">
+                <option value="official" ${prefs.defaultTimerPreset === 'official' ? 'selected' : ''}>Official Exam Time (60m / 90m)</option>
+                <option value="proportional" ${prefs.defaultTimerPreset === 'proportional' ? 'selected' : ''}>Proportional to Loaded Items</option>
+              </select>
+            </div>
+
+            <label class="pref-toggle-row">
+              <div>
+                <strong>Instant Feedback in Study Mode</strong>
+                <p>Reveal correct answer, explanation, and live score immediately after selecting a choice.</p>
+              </div>
+              <input type="checkbox" id="pref-instant" ${prefs.instantFeedbackInStudy ? 'checked' : ''} />
+            </label>
+
+            <label class="pref-toggle-row">
+              <div>
+                <strong>Allow Hint in Practice Exam Mode</strong>
+                <p>Enable the "Hint: Remove 1 Wrong" button during timed practice exams.</p>
+              </div>
+              <input type="checkbox" id="pref-hint-exam" ${prefs.allowHintInExam ? 'checked' : ''} />
+            </label>
+
+            <label class="pref-toggle-row">
+              <div>
+                <strong>Allow Per-Question Retry in Study Mode</strong>
+                <p>Show the "Retry Question" button to clear an attempt and recalculate live score.</p>
+              </div>
+              <input type="checkbox" id="pref-retry-study" ${prefs.allowRetryInStudy ? 'checked' : ''} />
+            </label>
+
+            <label class="pref-toggle-row">
+              <div>
+                <strong>Show Aviation Reference Codes</strong>
+                <p>Display PCAR, FAA-H-8083, ICAO, and AC 43.13-1B reference citations on questions.</p>
+              </div>
+              <input type="checkbox" id="pref-refs" ${prefs.showReferences ? 'checked' : ''} />
+            </label>
+
+            <label class="pref-toggle-row">
+              <div>
+                <strong>Shuffle Question Order</strong>
+                <p>Randomize question sequence each time a session launches.</p>
+              </div>
+              <input type="checkbox" id="pref-shuffle-q" ${prefs.shuffleQuestions ? 'checked' : ''} />
+            </label>
+
+            <label class="pref-toggle-row">
+              <div>
+                <strong>Shuffle Answer Choices</strong>
+                <p>Randomize A/B/C/D order so you master concepts rather than memorizing letters.</p>
+              </div>
+              <input type="checkbox" id="pref-shuffle-c" ${prefs.shuffleChoices ? 'checked' : ''} />
+            </label>
+
+            <label class="pref-toggle-row">
+              <div>
+                <strong>Audio Feedback Tones</strong>
+                <p>Play subtle audio cues for correct answers, incorrect answers, and Hint activation.</p>
+              </div>
+              <input type="checkbox" id="pref-sound" ${prefs.soundEffects ? 'checked' : ''} />
+            </label>
+          </div>
+        </section>
+
+        <section class="panel-card">
+          <div class="panel-head">
+            <h2>Windows Desktop Data &amp; Maintenance</h2>
+          </div>
+
+          <div class="storage-info-box">
+            <span class="meta-k">Local Data Storage Location</span>
+            <code class="storage-path">${storePath}</code>
+            <p class="muted">All exam history, subject accuracy scores, flags, notes, and custom questions are stored offline on your PC.</p>
+          </div>
+
+          <div class="shortcut-reference-card">
+            <h3>Windows Keyboard Shortcuts</h3>
+            <div class="shortcut-grid">
+              <div><kbd>A</kbd> <kbd>B</kbd> <kbd>C</kbd> <kbd>D</kbd> <span>Select Answer Choice</span></div>
+              <div><kbd>H</kbd> <span>Use Hint (Remove 1 Wrong)</span></div>
+              <div><kbd>R</kbd> <span>Retry Current Question</span></div>
+              <div><kbd>F</kbd> <span>Flag / Unflag Question</span></div>
+              <div><kbd>←</kbd> <kbd>→</kbd> <span>Previous / Next Question</span></div>
+              <div><kbd>Alt</kbd> + <kbd>C</kbd> <span>Open AMT Calculator</span></div>
+            </div>
+          </div>
+
+          <div class="danger-zone">
+            <div>
+              <strong>Reset All Scores &amp; Session History</strong>
+              <p>Clears all attempt statistics, exam history, and flags. Your question bank and notes are preserved.</p>
+            </div>
+            <button type="button" class="btn btn-danger btn-sm" id="btn-reset-progress">Reset Progress</button>
+          </div>
+        </section>
+      </div>
+    </div>
+  `;
+
+  const bindSelect = (id, key, transform = (v) => v) => {
+    container.querySelector(`#${id}`)?.addEventListener('change', (e) => {
+      store.updatePreferences({ [key]: transform(e.target.value) });
+      showToast('Preference saved.', 'success', 1600);
+    });
+  };
+
+  const bindCheck = (id, key) => {
+    container.querySelector(`#${id}`)?.addEventListener('change', (e) => {
+      store.updatePreferences({ [key]: e.target.checked });
+      showToast('Preference saved.', 'success', 1600);
+    });
+  };
+
+  bindSelect('pref-passing', 'passingScore', Number);
+  bindSelect('pref-timer', 'defaultTimerPreset');
+  bindCheck('pref-instant', 'instantFeedbackInStudy');
+  bindCheck('pref-hint-exam', 'allowHintInExam');
+  bindCheck('pref-retry-study', 'allowRetryInStudy');
+  bindCheck('pref-refs', 'showReferences');
+  bindCheck('pref-shuffle-q', 'shuffleQuestions');
+  bindCheck('pref-shuffle-c', 'shuffleChoices');
+  bindCheck('pref-sound', 'soundEffects');
+
+  container.querySelector('#btn-reset-progress')?.addEventListener('click', () => {
+    if (window.confirm('Are you sure you want to reset all scores, mastery stats, and exam history?')) {
+      store.resetAllProgress();
+      showToast('All score progress and history cleared.', 'info');
+    }
+  });
+}
