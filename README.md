@@ -1,5 +1,7 @@
 # AMT Reviewer — Windows Prepware Edition
 
+**Developers:** James Harvey A. Roselada, A&P · Engr. Marlou T. Dy, MSc
+
 A Windows desktop licensure exam reviewer for **Aircraft Maintenance Technicians (AMT)** patterned after **AE / ASA Prepware** features, styled in a crisp **White, Navy Blue, and Golden Yellow** aviation theme.
 
 ## Subjects & Exam Blueprint

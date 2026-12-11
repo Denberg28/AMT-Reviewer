@@ -2,7 +2,7 @@ import { SUBJECTS, SUBJECT_CATEGORIES } from '../../data/subjects.js';
 import { store } from '../state.js';
 import { icon } from '../components/icons.js';
 
-export const APP_VERSION = '1.2.0';
+export const APP_VERSION = '1.2.1';
 
 export function renderAboutView(container) {
   const overall = store.getOverallStats();
@@ -26,9 +26,12 @@ export function renderAboutView(container) {
             Minimalist Aircraft Maintenance Technician licensure exam reviewer adapted from AE Prepware principles for offline Windows desktop study.
           </p>
           <div class="developer-credit-box">
-            <span class="dev-label">DEVELOPED BY</span>
-            <strong class="dev-name">James Harvey A. Roselada, A&amp;P</strong>
-            <span class="dev-role">Licensed Airframe &amp; Powerplant Technician &middot; Aviation Study Software</span>
+            <span class="dev-label">DEVELOPERS</span>
+            <div class="dev-list">
+              <strong class="dev-name">James Harvey A. Roselada, A&amp;P</strong>
+              <strong class="dev-name">Engr. Marlou T. Dy, MSc</strong>
+            </div>
+            <span class="dev-role">Aviation Maintenance &amp; Aeronautical Engineering Review Suite</span>
           </div>
         </div>
       </section>

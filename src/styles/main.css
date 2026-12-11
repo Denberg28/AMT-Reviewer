@@ -3309,10 +3309,18 @@ body:not(.is-electron) .win-desktop-only {
   color: var(--gold-300);
 }
 
+.dev-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 2px 0;
+}
+
 .dev-name {
-  font-size: 17px;
+  font-size: 16.5px;
   font-weight: 800;
   color: var(--white);
+  line-height: 1.3;
 }
 
 .dev-role {

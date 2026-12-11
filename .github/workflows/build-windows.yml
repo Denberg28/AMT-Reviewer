@@ -44,7 +44,7 @@ jobs:
             release/*.exe
           body: |
             ## AMT Reviewer ${{ github.ref_name }} — Windows Edition
-            **Developed by James Harvey A. Roselada, A&P**
+            **Developers:** James Harvey A. Roselada, A&P · Engr. Marlou T. Dy, MSc
 
             Minimalist Aircraft Maintenance Technician licensure exam reviewer for Windows 10/11 adapted from AE Prepware principles (**Commitment · Competence · Readiness**), styled in White, Navy Blue, and Golden Yellow.
 
@@ -53,7 +53,7 @@ jobs:
             - **Portable (`*-Portable.exe`)** — Standalone Windows x64 executable (no installation required)
 
             ### Highlights in ${{ github.ref_name }}
-            - **AE Reviewer Features Adapted**: Save & Resume unfinished sessions, **Commitment · Competence · Readiness** monitoring, Adaptive selection mode, Missed-First session review with expandable Correct answers, Progress Backup & Restore (`.json`), and dedicated **About** page crediting **James Harvey A. Roselada, A&P**.
+            - **AE Reviewer Features Adapted**: Save & Resume unfinished sessions, **Commitment · Competence · Readiness** monitoring, Adaptive selection mode, Missed-First session review with expandable Correct answers, Progress Backup & Restore (`.json`), and dedicated **About** page crediting **James Harvey A. Roselada, A&P** and **Engr. Marlou T. Dy, MSc**.
             - **Security Hardening**: Strict Content-Security-Policy (no `eval` / `Function`), zero-eval arithmetic calculator parser, XSS HTML escaping across all views & imported datasets, Electron renderer `sandbox: true`, blocked external navigations/popups, 25 MB IPC file caps, and atomic local saves.
             - **901 Powerplant PDF Bank + Excel Template & I/O**: 901 verified Powerplant questions across 12 topics, 6 blank subjects ready for future Excel/JSON uploads, compatible `AMT-Reviewer-Template.xlsx`, and built-in Leitner Spaced Repetition.
           make_latest: true
