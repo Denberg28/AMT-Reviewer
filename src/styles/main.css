@@ -3450,6 +3450,39 @@ body:not(.is-electron) .win-desktop-only {
   color: var(--text-muted);
 }
 
+/* Greyed-out Next button on last question & Recall tags */
+.footer-right-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-next-disabled,
+.btn-next-disabled:disabled {
+  background: #E2E8F0 !important;
+  color: #94A3B8 !important;
+  border-color: #CBD5E1 !important;
+  opacity: 1 !important;
+  cursor: not-allowed !important;
+  box-shadow: none !important;
+}
+
+.badge-recall {
+  background: var(--navy-800);
+  color: var(--gold-300);
+  border: 1px solid rgba(242, 183, 5, 0.45);
+}
+
+.tag-recall {
+  background: var(--navy-900);
+  color: var(--gold-300);
+}
+
+.pal-dot-mark {
+  font-size: 14px;
+  line-height: 1;
+}
+
 /* ======================== RESPONSIVE & PRINT ======================== */
 
 @media (max-width: 1120px) {

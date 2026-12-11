@@ -24,6 +24,17 @@ const BOX_INTERVAL_HOURS = {
   4: 168,     // 7 days (Mastered)
 };
 
+export function calcPercentNumber(correct, total) {
+  if (!total || total <= 0) return 0;
+  const raw = (Math.max(0, correct) / total) * 100;
+  return Math.round(raw * 10) / 10;
+}
+
+export function formatPercent(value) {
+  const num = Number(value) || 0;
+  return Number.isInteger(num) ? `${num}%` : `${num.toFixed(1).replace(/\.0$/, '')}%`;
+}
+
 function todayDateKey() {
   const d = new Date();
   const y = d.getFullYear();
@@ -41,7 +52,7 @@ function createEmptyStore() {
     questionStats: {},
     history: [],
     studyActivity: {},
-    savedSession: null, // Unfinished session snapshot for Save & Resume (AE Reviewer feature)
+    savedSession: null,
     preferences: { ...DEFAULT_PREFERENCES },
   };
 }
@@ -286,12 +297,12 @@ class AppStore {
     return { added, affectedSubjects: Array.from(affectedSet) };
   }
 
-  // --- PROGRESS BACKUP & RESTORE (Adapted from AE Reviewer) ---
+  // --- PROGRESS BACKUP & RESTORE ---
 
   buildProgressBackup() {
     return {
       schema: 'amt-reviewer-progress-backup',
-      version: '1.2.0',
+      version: '1.3.0',
       exportedAt: new Date().toISOString(),
       flaggedIds: this.data.flaggedIds || [],
       notesById: this.data.notesById || {},
@@ -533,14 +544,14 @@ class AppStore {
     });
   }
 
-  // --- SESSION LIFECYCLE + SAVE & RESUME ---
+  // --- SESSION LIFECYCLE + UNIFIED CUMULATIVE PERCENTAGE SCORING ---
 
   startSession({
     mode = 'study',
     subjectIds = [],
     filter = 'all',
     topicFilter = 'all',
-    selectionMode = 'adaptive', // 'adaptive' | 'random' | 'sequential'
+    selectionMode = 'adaptive',
     questionLimit = null,
     timeMinutes = null,
     questionIds = null,
@@ -633,21 +644,24 @@ class AppStore {
 
     this.activeSession = {
       id: `SES-${Date.now()}`,
-      mode,
+      mode, // 'study' | 'exam'
       isSmartReview,
       title: sessionTitle,
       subjectIds: resolvedSubjectIds,
       filter,
       startedAt: new Date().toISOString(),
       timeLimitSeconds: totalSeconds,
+      baseTotal: items.length, // Unique session items denominator (never inflated by recall re-queues)
       items,
       currentIndex: 0,
-      answers: {},
+      answers: {}, // { [idx]: { selectedIndex, isCorrect, attempts, retried } }
+      questionOutcomes: {}, // { [qId]: { firstCorrect, latestCorrect, latestSelectedIndex, attempts, retried, hintUsed, reinforced } }
       eliminatedChoices: {},
       confidenceRatings: {},
       requeuedIds: new Set(),
       hintsUsed: 0,
       retriesUsed: 0,
+      reinforcedCount: 0,
       finished: false,
       timerSnapshot: {
         totalSeconds,
@@ -701,14 +715,17 @@ class AppStore {
       startedAt: ses.startedAt,
       savedAt: new Date().toISOString(),
       timeLimitSeconds: ses.timeLimitSeconds,
+      baseTotal: ses.baseTotal || ses.items.length,
       items: ses.items,
       currentIndex: ses.currentIndex,
       answers: ses.answers,
+      questionOutcomes: ses.questionOutcomes || {},
       eliminatedChoices: ses.eliminatedChoices,
       confidenceRatings: ses.confidenceRatings,
       requeuedIds: Array.from(ses.requeuedIds || []),
       hintsUsed: ses.hintsUsed,
       retriesUsed: ses.retriesUsed,
+      reinforcedCount: ses.reinforcedCount || 0,
       timerSnapshot: ses.timerSnapshot,
     };
     this.persist();
@@ -738,8 +755,12 @@ class AppStore {
       urgency: 'normal',
     };
 
+    const uniqueIds = new Set(snap.items.map((it) => it.id));
     this.activeSession = {
       ...snap,
+      baseTotal: snap.baseTotal || uniqueIds.size,
+      questionOutcomes: snap.questionOutcomes || {},
+      reinforcedCount: snap.reinforcedCount || 0,
       requeuedIds: new Set(snap.requeuedIds || []),
       finished: false,
       timerSnapshot: { ...timerSnap, paused: false },
@@ -785,6 +806,12 @@ class AppStore {
     this.notify();
   }
 
+  /**
+   * Records an answer selection in Exam, Study, or Recall mode.
+   * - Correct answer adds its percentage share (+100 / baseTotal %) to live score.
+   * - Incorrect answer retains the current percentage score without dropping.
+   * - Once answered, the item locks until explicitly clicked "Retry" (prevents answer probing in Exam).
+   */
   selectAnswer(choiceIndex) {
     const ses = this.activeSession;
     if (!ses || ses.finished) return null;
@@ -796,10 +823,11 @@ class AppStore {
     if (eliminated.includes(choiceIndex)) return null;
 
     const prevAnswer = ses.answers[idx];
-    if (ses.mode === 'study' && prevAnswer && prevAnswer.selectedIndex !== null) {
+    if (prevAnswer && prevAnswer.selectedIndex !== null) {
       return null;
     }
 
+    const beforeScore = this.getLiveScore();
     const isCorrect = choiceIndex === q.correctIndex;
     const usedHint = eliminated.length > 0;
     const priorAttempts = prevAnswer ? prevAnswer.attempts : 0;
@@ -811,30 +839,65 @@ class AppStore {
       retried: prevAnswer ? prevAnswer.retried : false,
     };
 
-    let requeued = false;
-    if (ses.mode === 'study') {
-      this._recordQuestionStat(q.id, isCorrect, { usedHint });
-      this._incrementDailyActivity();
+    // Track per-unique-question outcome (first attempt + latest outcome)
+    const prevOutcome = ses.questionOutcomes[q.id];
+    const wasPreviouslyWrong = Boolean(prevOutcome && !prevOutcome.latestCorrect);
+    const reinforced = Boolean(isCorrect && (q.isRequeued || wasPreviouslyWrong));
 
-      if (
-        !isCorrect &&
-        this.data.preferences.requeueMissedInStudy &&
-        !q.isRequeued &&
-        !ses.requeuedIds.has(q.id)
-      ) {
-        ses.requeuedIds.add(q.id);
-        const insertAt = Math.min(ses.items.length, idx + 4);
-        ses.items.splice(insertAt, 0, {
-          ...q,
-          isRequeued: true,
-        });
-        requeued = true;
-      }
+    ses.questionOutcomes[q.id] = {
+      firstCorrect: prevOutcome ? prevOutcome.firstCorrect : isCorrect,
+      latestCorrect: isCorrect,
+      latestSelectedIndex: choiceIndex,
+      attempts: (prevOutcome?.attempts || 0) + 1,
+      retried: Boolean(prevOutcome?.retried || prevAnswer?.retried),
+      hintUsed: Boolean(prevOutcome?.hintUsed || usedHint),
+      reinforced: Boolean(prevOutcome?.reinforced || reinforced),
+    };
+
+    if (reinforced) {
+      ses.reinforcedCount = (ses.reinforcedCount || 0) + 1;
     }
+
+    // Record persistent memory stats & daily activity immediately for Study/Recall (and Exam records on finish or immediately? Let's record immediately so progress is never lost even if interrupted!)
+    this._recordQuestionStat(q.id, isCorrect, { usedHint });
+    this._incrementDailyActivity();
+
+    let requeued = false;
+    if (
+      ses.mode === 'study' &&
+      !isCorrect &&
+      this.data.preferences.requeueMissedInStudy &&
+      !q.isRequeued &&
+      !ses.requeuedIds.has(q.id)
+    ) {
+      ses.requeuedIds.add(q.id);
+      const insertAt = Math.min(ses.items.length, idx + 4);
+      this._insertRequeuedItem(ses, insertAt, { ...q, isRequeued: true });
+      requeued = true;
+    }
+
+    const afterScore = this.getLiveScore();
+    const deltaPercent = Math.round((afterScore.percentage - beforeScore.percentage) * 10) / 10;
 
     this._saveSessionSnapshot();
     this.notify();
-    return { isCorrect, q, requeued };
+    return { isCorrect, q, requeued, reinforced, deltaPercent, percentage: afterScore.percentage };
+  }
+
+  _insertRequeuedItem(ses, insertAt, item) {
+    const shiftMap = (mapObj) => {
+      if (!mapObj) return {};
+      const next = {};
+      for (const [k, v] of Object.entries(mapObj)) {
+        const n = Number(k);
+        next[n >= insertAt ? n + 1 : n] = v;
+      }
+      return next;
+    };
+    ses.items.splice(insertAt, 0, item);
+    ses.answers = shiftMap(ses.answers);
+    ses.eliminatedChoices = shiftMap(ses.eliminatedChoices);
+    ses.confidenceRatings = shiftMap(ses.confidenceRatings);
   }
 
   rateMemoryConfidence(rating) {
@@ -860,7 +923,7 @@ class AppStore {
       if (!ses.requeuedIds.has(`${q.id}-again-${idx}`)) {
         ses.requeuedIds.add(`${q.id}-again-${idx}`);
         const insertAt = Math.min(ses.items.length, idx + 3);
-        ses.items.splice(insertAt, 0, { ...q, isRequeued: true });
+        this._insertRequeuedItem(ses, insertAt, { ...q, isRequeued: true });
       }
     } else if (rating === 'hard') {
       st.box = 2;
@@ -896,8 +959,8 @@ class AppStore {
     const q = ses.items[idx];
     const currentAns = ses.answers[idx];
 
-    if (ses.mode === 'study' && currentAns && currentAns.selectedIndex !== null) {
-      return { ok: false, reason: 'Answer submitted. Click Retry to try again.' };
+    if (currentAns && currentAns.selectedIndex !== null) {
+      return { ok: false, reason: 'Answer already submitted. Click Retry to try again.' };
     }
 
     const eliminated = ses.eliminatedChoices[idx] || [];
@@ -913,18 +976,9 @@ class AppStore {
       return { ok: false, reason: 'No incorrect choices left to eliminate.' };
     }
 
-    let candidates = wrongIndices;
-    if (currentAns && currentAns.selectedIndex !== null && wrongIndices.length > 1) {
-      candidates = wrongIndices.filter((i) => i !== currentAns.selectedIndex);
-    }
-
-    const picked = candidates[Math.floor(Math.random() * candidates.length)];
+    const picked = wrongIndices[Math.floor(Math.random() * wrongIndices.length)];
     ses.eliminatedChoices[idx] = [...eliminated, picked];
     ses.hintsUsed += 1;
-
-    if (currentAns && currentAns.selectedIndex === picked) {
-      ses.answers[idx].selectedIndex = null;
-    }
 
     this._saveSessionSnapshot();
     this.notify();
@@ -940,6 +994,7 @@ class AppStore {
     if (!ses || ses.finished) return { ok: false };
 
     const idx = ses.currentIndex;
+    const q = ses.items[idx];
     const prev = ses.answers[idx];
     if (!prev || prev.selectedIndex === null) {
       return { ok: false, reason: 'Answer the question first before retrying.' };
@@ -951,6 +1006,21 @@ class AppStore {
       attempts: prev.attempts,
       retried: true,
     };
+
+    // Update unique outcome so live score recalculates accurately without double-counting
+    if (ses.questionOutcomes[q.id]) {
+      let otherAns = null;
+      for (let i = ses.items.length - 1; i >= 0; i -= 1) {
+        if (i !== idx && ses.items[i].id === q.id && ses.answers[i] && ses.answers[i].selectedIndex !== null) {
+          otherAns = ses.answers[i];
+          break;
+        }
+      }
+      ses.questionOutcomes[q.id].latestCorrect = otherAns ? otherAns.isCorrect : false;
+      ses.questionOutcomes[q.id].latestSelectedIndex = otherAns ? otherAns.selectedIndex : null;
+      ses.questionOutcomes[q.id].retried = true;
+    }
+
     delete ses.confidenceRatings[idx];
     ses.retriesUsed += 1;
     this._saveSessionSnapshot();
@@ -958,26 +1028,86 @@ class AppStore {
     return { ok: true };
   }
 
+  /**
+   * Computes live cumulative percentage out of unique session questions (baseTotal):
+   * - Correct answer adds +(100 / baseTotal)%
+   * - Incorrect answer retains current percentage without dropping
+   * - Re-queued Recall Checks recover percentage when answered correctly without inflating denominator
+   */
   getLiveScore() {
     const ses = this.activeSession;
-    if (!ses) return { answered: 0, correct: 0, incorrect: 0, total: 0, percentage: 0 };
+    if (!ses) {
+      return {
+        answered: 0,
+        uniqueAnswered: 0,
+        correct: 0,
+        firstAttemptCorrect: 0,
+        incorrect: 0,
+        total: 0,
+        baseTotal: 0,
+        percentage: 0,
+        firstAttemptPercentage: 0,
+        stepPercent: 0,
+      };
+    }
 
+    const baseTotal = ses.baseTotal || new Set(ses.items.map((it) => it.id)).size;
     const total = ses.items.length;
-    let answered = 0;
-    let correct = 0;
-    let incorrect = 0;
 
+    let answeredSlots = 0;
     for (let i = 0; i < total; i += 1) {
-      const a = ses.answers[i];
-      if (a && a.selectedIndex !== null) {
-        answered += 1;
-        if (a.isCorrect) correct += 1;
-        else incorrect += 1;
+      if (ses.answers[i] && ses.answers[i].selectedIndex !== null) {
+        answeredSlots += 1;
       }
     }
 
-    const percentage = answered > 0 ? Math.round((correct / answered) * 100) : 0;
-    return { answered, correct, incorrect, total, percentage };
+    // Aggregate per unique question ID from latest outcomes (fallback to answers map for old saved snapshots)
+    const outcomes = ses.questionOutcomes || {};
+    const seenUnique = new Map();
+    for (let i = 0; i < total; i += 1) {
+      const q = ses.items[i];
+      if (outcomes[q.id]) {
+        seenUnique.set(q.id, outcomes[q.id]);
+      } else if (ses.answers[i] && ses.answers[i].selectedIndex !== null) {
+        const a = ses.answers[i];
+        seenUnique.set(q.id, {
+          firstCorrect: a.isCorrect,
+          latestCorrect: a.isCorrect,
+          latestSelectedIndex: a.selectedIndex,
+        });
+      }
+    }
+
+    let uniqueAnswered = 0;
+    let correct = 0;
+    let firstAttemptCorrect = 0;
+    let incorrect = 0;
+
+    for (const oc of seenUnique.values()) {
+      if (oc.latestSelectedIndex !== null && oc.latestSelectedIndex !== undefined) {
+        uniqueAnswered += 1;
+        if (oc.latestCorrect) correct += 1;
+        else incorrect += 1;
+      }
+      if (oc.firstCorrect) firstAttemptCorrect += 1;
+    }
+
+    const percentage = calcPercentNumber(correct, baseTotal);
+    const firstAttemptPercentage = calcPercentNumber(firstAttemptCorrect, baseTotal);
+    const stepPercent = calcPercentNumber(1, baseTotal);
+
+    return {
+      answered: answeredSlots,
+      uniqueAnswered,
+      correct,
+      firstAttemptCorrect,
+      incorrect,
+      total,
+      baseTotal,
+      percentage,
+      firstAttemptPercentage,
+      stepPercent,
+    };
   }
 
   finishSession(reason = 'submitted') {
@@ -987,24 +1117,50 @@ class AppStore {
     this.stopActiveTimer();
     ses.finished = true;
 
-    const total = ses.items.length;
+    // Deduplicate items by unique question ID (keeping original order, using latest recorded outcome)
+    const uniqueItems = [];
+    const seenIds = new Set();
+    for (const q of ses.items) {
+      if (!seenIds.has(q.id)) {
+        seenIds.add(q.id);
+        uniqueItems.push(q);
+      }
+    }
+
+    const baseTotal = uniqueItems.length;
+    const outcomes = ses.questionOutcomes || {};
     let correct = 0;
+    let firstAttemptCorrect = 0;
     let answered = 0;
 
     const subjectMap = new Map();
-    const details = ses.items.map((q, idx) => {
-      const ans = ses.answers[idx];
-      const selectedIndex = ans ? ans.selectedIndex : null;
-      const isCorrect = selectedIndex !== null && selectedIndex === q.correctIndex;
-      const hintUsed = Boolean((ses.eliminatedChoices[idx] || []).length);
+    const details = uniqueItems.map((q) => {
+      // Find latest slot answer if outcome wasn't populated
+      let oc = outcomes[q.id];
+      if (!oc) {
+        for (let i = ses.items.length - 1; i >= 0; i -= 1) {
+          if (ses.items[i].id === q.id && ses.answers[i] && ses.answers[i].selectedIndex !== null) {
+            const a = ses.answers[i];
+            oc = {
+              firstCorrect: a.isCorrect,
+              latestCorrect: a.isCorrect,
+              latestSelectedIndex: a.selectedIndex,
+              retried: Boolean(a.retried),
+              hintUsed: Boolean((ses.eliminatedChoices[i] || []).length),
+              reinforced: false,
+            };
+            break;
+          }
+        }
+      }
+
+      const selectedIndex = oc && oc.latestSelectedIndex !== undefined ? oc.latestSelectedIndex : null;
+      const isCorrect = Boolean(oc && oc.latestCorrect && selectedIndex !== null);
+      const firstCorrect = Boolean(oc && oc.firstCorrect);
 
       if (selectedIndex !== null) answered += 1;
       if (isCorrect) correct += 1;
-
-      if (ses.mode === 'exam') {
-        this._recordQuestionStat(q.id, isCorrect, { usedHint: hintUsed });
-        if (selectedIndex !== null) this._incrementDailyActivity();
-      }
+      if (firstCorrect) firstAttemptCorrect += 1;
 
       if (!subjectMap.has(q.subjectId)) {
         const sub = getSubjectById(q.subjectId);
@@ -1030,41 +1186,48 @@ class AppStore {
         correctIndex: q.correctIndex,
         selectedIndex,
         isCorrect,
+        firstCorrect,
         explanation: q.explanation,
-        hintUsed,
-        retried: Boolean(ans?.retried),
-        isRequeued: Boolean(q.isRequeued),
+        hintUsed: Boolean(oc?.hintUsed),
+        retried: Boolean(oc?.retried),
+        reinforced: Boolean(oc?.reinforced),
       };
     });
 
-    const percentage = total > 0 ? Math.round((correct / total) * 100) : 0;
+    const percentage = calcPercentNumber(correct, baseTotal);
+    const firstAttemptPercentage = calcPercentNumber(firstAttemptCorrect, baseTotal);
     const passingScore = this.data.preferences.passingScore || 70;
     const passed = percentage >= passingScore;
 
     const subjectBreakdown = Array.from(subjectMap.values()).map((s) => ({
       ...s,
-      percentage: s.total > 0 ? Math.round((s.correct / s.total) * 100) : 0,
+      percentage: calcPercentNumber(s.correct, s.total),
     }));
+
+    const sessionType = ses.isSmartReview ? 'recall' : ses.mode;
 
     const result = {
       id: ses.id,
       completedAt: new Date().toISOString(),
-      mode: ses.mode,
+      mode: sessionType, // 'recall' | 'study' | 'exam'
       title: ses.title,
       subjectIds: ses.subjectIds,
       filter: ses.filter,
       reason,
-      total,
+      total: baseTotal,
       answered,
       correct,
-      incorrect: total - correct,
+      firstAttemptCorrect,
+      incorrect: baseTotal - correct,
       percentage,
+      firstAttemptPercentage,
       passingScore,
       passed,
       timeLimitSeconds: ses.timeLimitSeconds,
       timeUsedSeconds: ses.timerSnapshot.elapsedSeconds,
       hintsUsed: ses.hintsUsed,
       retriesUsed: ses.retriesUsed,
+      reinforcedCount: ses.reinforcedCount || 0,
       subjectBreakdown,
       details,
     };

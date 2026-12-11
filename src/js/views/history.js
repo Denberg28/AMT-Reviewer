@@ -1,5 +1,5 @@
 import { SUBJECTS } from '../../data/subjects.js';
-import { store } from '../state.js';
+import { store, formatPercent } from '../state.js';
 import { formatDurationHuman } from '../timer.js';
 import { icon } from '../components/icons.js';
 import { showToast } from '../components/toast.js';
@@ -123,15 +123,25 @@ export function renderHistoryView(container) {
             const p = store.getSubjectPerformance(sub.id);
             const acc = p.accuracy ?? 0;
             const isBlank = p.totalAvailable === 0;
+            const minCoverage = Math.min(20, p.totalAvailable);
+            const isExamReady =
+              (p.bestScore !== null && p.bestScore >= 85) ||
+              (p.attempted >= minCoverage && p.accuracy !== null && p.accuracy >= 85);
+            const isPassing =
+              (p.bestScore !== null && p.bestScore >= passingScore) ||
+              (p.attempted >= minCoverage && p.accuracy !== null && p.accuracy >= passingScore);
+
             const badge = isBlank
               ? '<span class="badge-neutral">Blank</span>'
               : p.accuracy === null
                 ? '<span class="badge-neutral">Not Started</span>'
-                : p.accuracy >= 85
+                : isExamReady
                   ? '<span class="badge-pass">Exam Ready</span>'
-                  : p.accuracy >= passingScore
+                  : isPassing
                     ? '<span class="badge-gold">Passing</span>'
-                    : '<span class="badge-fail">Review</span>';
+                    : p.attempted < minCoverage
+                      ? '<span class="badge-neutral">Building</span>'
+                      : '<span class="badge-fail">Review</span>';
 
             return `
               <div class="mastery-row">
@@ -143,8 +153,8 @@ export function renderHistoryView(container) {
                   <div class="mastery-sub-line">
                     ${p.totalAvailable} items &middot;
                     Mastered: <strong>${p.memory.mastered}</strong> &middot;
-                    Latest: <strong>${p.latestScore !== null ? `${p.latestScore}%` : '--'}</strong> &middot;
-                    Best: <strong>${p.bestScore !== null ? `${p.bestScore}%` : '--'}</strong>
+                    Latest: <strong>${p.latestScore !== null ? formatPercent(p.latestScore) : '--'}</strong> &middot;
+                    Best: <strong>${p.bestScore !== null ? formatPercent(p.bestScore) : '--'}</strong>
                   </div>
                 </div>
 
@@ -194,17 +204,27 @@ export function renderHistoryView(container) {
                 </tr>
               </thead>
               <tbody>
-                ${history.map((h) => `
-                  <tr>
-                    <td class="muted">${escapeHtml(new Date(h.completedAt).toLocaleDateString())}</td>
-                    <td><strong>${escapeHtml(h.title)}</strong></td>
-                    <td><span class="mode-tag-sm ${h.mode === 'exam' ? 'tag-exam' : 'tag-study'}">${h.mode === 'exam' ? 'Exam' : 'Study'}</span></td>
-                    <td class="mono"><strong>${h.percentage}%</strong> <span class="muted">(${h.correct}/${h.total})</span></td>
-                    <td><span class="${h.passed ? 'badge-pass' : 'badge-fail'}">${h.passed ? 'PASS' : 'REVIEW'}</span></td>
-                    <td class="mono">${formatDurationHuman(h.timeUsedSeconds)}</td>
-                    <td><button class="btn btn-ghost btn-xs" data-view-report="${escapeHtml(h.id)}">Report</button></td>
-                  </tr>
-                `).join('')}
+                ${history.map((h) => {
+                  const tagCls = h.mode === 'exam' ? 'tag-exam' : h.mode === 'recall' ? 'tag-recall' : 'tag-study';
+                  const tagLabel = h.mode === 'exam' ? 'Exam' : h.mode === 'recall' ? 'Recall' : 'Study';
+                  const hasGain =
+                    typeof h.firstAttemptPercentage === 'number' &&
+                    h.firstAttemptPercentage !== h.percentage;
+                  return `
+                    <tr>
+                      <td class="muted">${escapeHtml(new Date(h.completedAt).toLocaleDateString())}</td>
+                      <td><strong>${escapeHtml(h.title)}</strong></td>
+                      <td><span class="mode-tag-sm ${tagCls}">${tagLabel}</span></td>
+                      <td class="mono">
+                        <strong>${formatPercent(h.percentage)}</strong>
+                        ${hasGain ? `<span class="muted">(1st: ${formatPercent(h.firstAttemptPercentage)})</span>` : ''}
+                      </td>
+                      <td><span class="${h.passed ? 'badge-pass' : 'badge-fail'}">${h.passed ? 'PASS' : 'REVIEW'}</span></td>
+                      <td class="mono">${formatDurationHuman(h.timeUsedSeconds)}</td>
+                      <td><button class="btn btn-ghost btn-xs" data-view-report="${escapeHtml(h.id)}">Report</button></td>
+                    </tr>
+                  `;
+                }).join('')}
               </tbody>
             </table>
           </div>

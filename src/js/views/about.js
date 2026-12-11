@@ -2,7 +2,7 @@ import { SUBJECTS, SUBJECT_CATEGORIES } from '../../data/subjects.js';
 import { store } from '../state.js';
 import { icon } from '../components/icons.js';
 
-export const APP_VERSION = '1.2.2';
+export const APP_VERSION = '1.3.0';
 
 export function renderAboutView(container) {
   const overall = store.getOverallStats();

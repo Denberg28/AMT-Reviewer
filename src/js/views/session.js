@@ -1,5 +1,5 @@
 import { getSubjectById } from '../../data/subjects.js';
-import { store } from '../state.js';
+import { store, formatPercent } from '../state.js';
 import { formatSeconds } from '../timer.js';
 import { icon } from '../components/icons.js';
 import { openCalculatorModal } from '../components/calculator.js';
@@ -69,6 +69,7 @@ export function renderSessionView(container) {
   }
 
   const idx = ses.currentIndex;
+  const isLastQuestion = idx >= ses.items.length - 1;
   const q = ses.items[idx];
   const sub = getSubjectById(q.subjectId);
   const answer = ses.answers[idx] || null;
@@ -92,7 +93,7 @@ export function renderSessionView(container) {
 
   const canUseHint =
     !hintAlreadyUsed &&
-    !(isStudy && isAnswered) &&
+    !isAnswered &&
     (isStudy || store.data.preferences.allowHintInExam);
 
   const canRetryCurrent =
@@ -105,6 +106,8 @@ export function renderSessionView(container) {
     : formatSeconds(snap.elapsedSeconds);
 
   const progressPct = ses.items.length > 0 ? Math.round(((idx + 1) / ses.items.length) * 100) : 0;
+  const scorePctText = formatPercent(liveScore.percentage);
+  const stepPctText = formatPercent(liveScore.stepPercent);
   const letters = ['A', 'B', 'C', 'D', 'E', 'F'];
 
   container.innerHTML = `
@@ -114,29 +117,25 @@ export function renderSessionView(container) {
         <div class="session-progress-fill" style="width:${progressPct}%"></div>
       </div>
 
-      <!-- Minimal Single-Row Session Bar -->
+      <!-- Minimal Single-Row Session Bar (Item numbers removed; shows clean correct %) -->
       <header class="session-topbar minimal-topbar">
         <div class="session-title-block">
-          <span class="mode-badge ${isStudy ? 'badge-study' : 'badge-exam'}">
+          <span class="mode-badge ${ses.isSmartReview ? 'badge-recall' : isStudy ? 'badge-study' : 'badge-exam'}">
             ${ses.isSmartReview ? 'RECALL' : isStudy ? 'STUDY' : 'EXAM'}
           </span>
           <strong class="session-name">${escapeHtml(ses.title)}</strong>
-          <span class="session-sep">&middot;</span>
-          <span class="session-counter mono">${idx + 1} / ${ses.items.length}</span>
         </div>
 
         <div class="session-metrics-group">
-          <div class="live-score-inline" id="live-score-box" title="Live session score">
-            ${isStudy ? `
-              <span class="score-label">Score</span>
-              <strong class="mono">${liveScore.correct}/${liveScore.answered}</strong>
-              <span class="score-pct ${liveScore.answered > 0 && liveScore.percentage >= store.data.preferences.passingScore ? 'pct-pass' : liveScore.answered > 0 ? 'pct-warn' : ''}">
-                ${liveScore.answered > 0 ? `${liveScore.percentage}%` : '--%'}
-              </span>
-            ` : `
-              <span class="score-label">Done</span>
-              <strong class="mono">${liveScore.answered}/${liveScore.total}</strong>
-            `}
+          <div
+            class="live-score-inline"
+            id="live-score-box"
+            title="Correct answer adds +${stepPctText}; incorrect answer retains current score"
+          >
+            <span class="score-label">Score</span>
+            <span class="score-pct ${liveScore.percentage >= store.data.preferences.passingScore ? 'pct-pass' : liveScore.percentage > 0 ? 'pct-warn' : ''}">
+              ${scorePctText}
+            </span>
           </div>
 
           <div class="timer-chip ${snap.paused ? 'timer-paused' : `timer-${snap.urgency}`}" id="session-timer-pill" title="${isCountdown ? 'Time Remaining' : 'Elapsed Time'}">
@@ -144,7 +143,7 @@ export function renderSessionView(container) {
             <span class="mono" id="session-clock-value">${timerDisplay}</span>
           </div>
 
-          <button class="btn btn-ghost btn-xs ${paletteDrawerOpen ? 'active-btn' : ''}" id="btn-toggle-palette" title="Toggle question grid">
+          <button class="btn btn-ghost btn-xs ${paletteDrawerOpen ? 'active-btn' : ''}" id="btn-toggle-palette" title="Toggle question navigator">
             Grid
           </button>
 
@@ -175,8 +174,6 @@ export function renderSessionView(container) {
               <div class="zen-meta-line">
                 <div class="zen-meta-left">
                   <span class="zen-topic">${escapeHtml(q.topic || (sub ? sub.name : ''))}</span>
-                  <span class="zen-dot">&middot;</span>
-                  <span class="zen-qid mono">${escapeHtml(q.id)}</span>
                   <span class="memory-pill ${boxInfo.cls}">${boxInfo.label}</span>
                   ${q.isRequeued ? `<span class="memory-pill box-requeued">Recall Check</span>` : ''}
                   ${answer?.retried ? `<span class="memory-pill box-retried">Retried</span>` : ''}
@@ -220,7 +217,7 @@ export function renderSessionView(container) {
                       type="button"
                       class="choice-btn ${stateClass}"
                       data-choice-index="${cIdx}"
-                      ${isEliminated || (isStudy && isAnswered) ? 'disabled' : ''}
+                      ${isEliminated || isAnswered ? 'disabled' : ''}
                     >
                       <span class="choice-letter">${letters[cIdx]}</span>
                       <span class="choice-text">${escapeHtml(choiceText)}</span>
@@ -230,14 +227,14 @@ export function renderSessionView(container) {
                 }).join('')}
               </div>
 
-              <!-- Study Mode Feedback + Spaced Repetition Confidence Rating -->
+              <!-- Study / Recall Feedback + Spaced Repetition Confidence Rating -->
               ${showInstantFeedback ? `
                 <div class="explanation-box ${answer.isCorrect ? 'exp-correct' : 'exp-incorrect'}">
                   <div class="exp-header">
                     <div class="exp-status">
                       ${answer.isCorrect
-                        ? `${icon('check')} <strong>Correct</strong>`
-                        : `${icon('x')} <strong>Incorrect</strong> &mdash; Correct answer: <strong>${letters[q.correctIndex]}</strong>`}
+                        ? `${icon('check')} <strong>Correct (+${stepPctText})</strong> &mdash; Score: <strong>${scorePctText}</strong>`
+                        : `${icon('x')} <strong>Incorrect</strong> (Score retained at <strong>${scorePctText}</strong>) &mdash; Correct: <strong>${letters[q.correctIndex]}</strong>`}
                     </div>
                     ${!answer.isCorrect && store.data.preferences.allowRetryInStudy ? `
                       <button type="button" class="btn btn-xs btn-gold" id="btn-retry-inline">
@@ -319,7 +316,7 @@ export function renderSessionView(container) {
               ${notePanelOpen ? `
                 <div class="note-drawer">
                   <div class="note-drawer-head">
-                    <label for="q-note-textarea"><strong>Study Note (${escapeHtml(q.id)})</strong></label>
+                    <label for="q-note-textarea"><strong>Study Note</strong></label>
                     <button type="button" class="btn btn-navy btn-xs" id="btn-save-note">Save</button>
                   </div>
                   <textarea
@@ -332,7 +329,7 @@ export function renderSessionView(container) {
               ` : ''}
             </div>
 
-            <!-- Minimal Prev / Save & Exit / Next Footer -->
+            <!-- Minimal Footer: Previous | Save & Exit | Finish (on last) + Next (greyed out on last question) -->
             <div class="session-footer-nav">
               <button type="button" class="btn btn-ghost btn-sm" id="btn-prev-q" ${idx === 0 ? 'disabled' : ''}>
                 ${icon('arrowLeft')} Previous
@@ -342,15 +339,21 @@ export function renderSessionView(container) {
                   Save &amp; Exit
                 </button>
               </div>
-              ${idx < ses.items.length - 1 ? `
-                <button type="button" class="btn btn-navy btn-sm" id="btn-next-q">
+              <div class="footer-right-actions">
+                ${isLastQuestion ? `
+                  <button type="button" class="btn btn-gold btn-sm" id="btn-finish-bottom">
+                    ${icon('check')} Finish
+                  </button>
+                ` : ''}
+                <button
+                  type="button"
+                  class="btn btn-navy btn-sm ${isLastQuestion ? 'btn-next-disabled' : ''}"
+                  id="btn-next-q"
+                  ${isLastQuestion ? 'disabled aria-disabled="true"' : ''}
+                >
                   Next ${icon('arrowRight')}
                 </button>
-              ` : `
-                <button type="button" class="btn btn-gold btn-sm" id="btn-finish-bottom">
-                  ${icon('check')} Finish &amp; Score
-                </button>
-              `}
+              </div>
             </div>
           </section>
 
@@ -359,8 +362,8 @@ export function renderSessionView(container) {
             <aside class="session-sidebar zen-drawer" aria-label="Question Navigator">
               <div class="palette-card">
                 <div class="palette-header">
-                  <h3>Questions</h3>
-                  <span class="palette-count">${liveScore.answered}/${ses.items.length}</span>
+                  <h3>Navigator</h3>
+                  <span class="palette-count">${scorePctText}</span>
                 </div>
 
                 <div class="palette-grid">
@@ -385,9 +388,9 @@ export function renderSessionView(container) {
                         type="button"
                         class="palette-item ${cls}"
                         data-jump-index="${i}"
-                        title="Question ${i + 1}${item.isRequeued ? ' (Recall Check)' : ''}"
+                        title="${item.isRequeued ? 'Recall Check' : 'Jump to question'}"
                       >
-                        ${i + 1}
+                        <span class="pal-dot-mark">${hasAns ? (cls === 'pal-correct' ? '✓' : cls === 'pal-incorrect' ? '×' : '•') : '·'}</span>
                         ${flagged ? '<span class="pal-flag-dot"></span>' : ''}
                       </button>
                     `;
@@ -395,6 +398,7 @@ export function renderSessionView(container) {
                 </div>
 
                 <div class="session-mini-stats inline-mini">
+                  <div class="mini-stat-row"><span>Score</span><strong>${scorePctText}</strong></div>
                   <div class="mini-stat-row"><span>Hints</span><strong>${ses.hintsUsed}</strong></div>
                   <div class="mini-stat-row"><span>Retries</span><strong>${ses.retriesUsed}</strong></div>
                   <div class="mini-stat-row"><span>Flagged</span><strong>${ses.items.filter((it) => store.isFlagged(it.id)).length}</strong></div>
@@ -411,10 +415,22 @@ export function renderSessionView(container) {
     btn.addEventListener('click', () => {
       const choiceIdx = Number(btn.dataset.choiceIndex);
       const outcome = store.selectAnswer(choiceIdx);
-      if (outcome && isStudy) {
+      if (!outcome) return;
+
+      if (isStudy) {
         playTone(outcome.isCorrect ? 'correct' : 'incorrect');
-        if (outcome.requeued) {
-          showToast('Missed — re-queued in 3–4 items for active recall.', 'info', 2600);
+        if (outcome.reinforced && outcome.deltaPercent > 0) {
+          showToast(`Recall reinforced! +${formatPercent(outcome.deltaPercent)} → ${formatPercent(outcome.percentage)}`, 'success', 2400);
+        } else if (outcome.requeued) {
+          showToast('Missed — re-queued in 3–4 items for active recall.', 'info', 2500);
+        }
+      } else {
+        // Exam mode: correct adds percentage, incorrect retains current percentage
+        if (outcome.isCorrect && outcome.deltaPercent > 0) {
+          playTone('correct');
+          showToast(`+${formatPercent(outcome.deltaPercent)} → Score: ${formatPercent(outcome.percentage)}`, 'success', 1600);
+        } else {
+          showToast(`Recorded — Score retained at ${formatPercent(outcome.percentage)}`, 'info', 1600);
         }
       }
     });
@@ -453,14 +469,14 @@ export function renderSessionView(container) {
 
   const handleRetry = () => {
     const res = store.retryCurrentQuestion();
-    if (res.ok) showToast('Question reset — try again to update your score.', 'info');
+    if (res.ok) showToast('Question reset — select a new answer.', 'info');
   };
   container.querySelector('#btn-retry-question')?.addEventListener('click', handleRetry);
   container.querySelector('#btn-retry-inline')?.addEventListener('click', handleRetry);
 
   container.querySelector('#btn-flag-question')?.addEventListener('click', () => {
     const nowFlagged = store.toggleFlag(q.id);
-    showToast(nowFlagged ? `Flagged ${q.id}.` : `Unflagged ${q.id}.`, 'info');
+    showToast(nowFlagged ? 'Question flagged for review.' : 'Flag removed.', 'info');
   });
 
   container.querySelector('#btn-toggle-note')?.addEventListener('click', () => {
@@ -483,7 +499,9 @@ export function renderSessionView(container) {
   container.querySelector('#btn-resume-overlay')?.addEventListener('click', togglePause);
 
   container.querySelector('#btn-prev-q')?.addEventListener('click', () => store.goToQuestion(idx - 1));
-  container.querySelector('#btn-next-q')?.addEventListener('click', () => store.goToQuestion(idx + 1));
+  container.querySelector('#btn-next-q')?.addEventListener('click', () => {
+    if (!isLastQuestion) store.goToQuestion(idx + 1);
+  });
 
   container.querySelectorAll('[data-jump-index]').forEach((btn) => {
     btn.addEventListener('click', () => store.goToQuestion(Number(btn.dataset.jumpIndex)));
@@ -493,7 +511,7 @@ export function renderSessionView(container) {
     const unanswered = ses.items.length - liveScore.answered;
     if (unanswered > 0) {
       const proceed = window.confirm(
-        `You still have ${unanswered} unanswered item${unanswered === 1 ? '' : 's'}. Finish and grade now?`
+        `You still have ${unanswered} unanswered item${unanswered === 1 ? '' : 's'}. Finish and record this session now?`
       );
       if (!proceed) return;
     }

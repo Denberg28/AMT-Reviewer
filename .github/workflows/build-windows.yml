@@ -54,8 +54,8 @@ jobs:
             - **Portable (`*-Portable.exe`)** — Standalone Windows x64 executable (no installation required)
 
             ### Highlights in ${{ github.ref_name }}
-            - **Institutional License & About Page**: Added authorized educational usage license for **Aeronautical Academy of the Philippines (AAP), Inc.** alongside developer credits (**James Harvey A. Roselada, A&P** and **Engr. Marlou T. Dy, MSc**).
-            - **AE Reviewer Features Adapted**: Save & Resume unfinished sessions, **Commitment · Competence · Readiness** monitoring, Adaptive selection mode, Missed-First session review with expandable Correct answers, and Progress Backup & Restore (`.json`).
-            - **Security Hardening**: Strict Content-Security-Policy (no `eval` / `Function`), zero-eval arithmetic calculator parser, XSS HTML escaping across all views & imported datasets, Electron renderer `sandbox: true`, blocked external navigations/popups, 25 MB IPC file caps, and atomic local saves.
-            - **901 Powerplant PDF Bank + Excel Template & I/O**: 901 verified Powerplant questions across 12 topics, 6 blank subjects ready for future Excel/JSON uploads, compatible `AMT-Reviewer-Template.xlsx`, and built-in Leitner Spaced Repetition.
+            - **Cumulative Percentage Scoring & Clean Session UI**: Correct answers add percentage (`+2%` on 50-item exams, `+5%` on 20-item Recall, `+3.3%` on 30-item Core exams), incorrect answers retain current percentage, item numbers removed in favor of clean correct percentage, and `Next` button visibly greyed out & disabled on the last question.
+            - **Improved Recall, Study & Recording Workflow**: Deduplicated session scoring across re-queued Recall Checks, first-attempt vs. final percentage tracking in Reports & Session History, safe index shifting on mid-session Recall re-queues, and realistic Subject Readiness thresholds.
+            - **Institutional License & About Page**: Authorized educational usage license for **Aeronautical Academy of the Philippines (AAP), Inc.** with developers **James Harvey A. Roselada, A&P** and **Engr. Marlou T. Dy, MSc**.
+            - **AE Reviewer Features & Security Hardening**: Save & Resume unfinished sessions, **Commitment · Competence · Readiness** monitoring, Adaptive selection, Missed-First review, Progress Backup/Restore, 901 Powerplant PDF questions, compatible Excel template & I/O, strict CSP, XSS escaping, and sandboxed Electron runtime.
           make_latest: true

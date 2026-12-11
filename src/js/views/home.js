@@ -1,5 +1,5 @@
 import { SUBJECTS, SUBJECT_CATEGORIES } from '../../data/subjects.js';
-import { store } from '../state.js';
+import { store, calcPercentNumber, formatPercent } from '../state.js';
 import { icon } from '../components/icons.js';
 import { openLaunchModal } from '../components/launchModal.js';
 import { showToast } from '../components/toast.js';
@@ -14,9 +14,15 @@ export function renderHomeView(container) {
     .filter((s) => store.getQuestionsBySubject(s.id).length > 0)
     .map((s) => s.id);
   const saved = !store.activeSession ? store.data.savedSession : null;
-  const savedAnswered = saved
-    ? Object.values(saved.answers || {}).filter((a) => a && a.selectedIndex !== null).length
-    : 0;
+  let savedScorePct = 0;
+  if (saved) {
+    const baseTotal = saved.baseTotal || saved.items?.length || 0;
+    const outcomes = Object.values(saved.questionOutcomes || {});
+    const correctCnt = outcomes.length > 0
+      ? outcomes.filter((o) => o && o.latestCorrect).length
+      : Object.values(saved.answers || {}).filter((a) => a && a.isCorrect).length;
+    savedScorePct = calcPercentNumber(correctCnt, baseTotal);
+  }
 
   container.innerHTML = `
     <div class="view-page home-page">
@@ -71,18 +77,17 @@ export function renderHomeView(container) {
         </div>
       </section>
 
-      <!-- Save & Resume Unfinished Session Banner (Adapted from AE Reviewer) -->
+      <!-- Save & Resume Unfinished Session Banner -->
       ${saved ? `
         <section class="resume-banner" aria-label="Unfinished Session">
           <div class="resume-info">
-            <span class="mode-badge ${saved.mode === 'exam' ? 'badge-exam' : 'badge-study'}">
-              ${saved.mode === 'exam' ? 'SAVED EXAM' : 'SAVED STUDY'}
+            <span class="mode-badge ${saved.isSmartReview ? 'badge-recall' : saved.mode === 'exam' ? 'badge-exam' : 'badge-study'}">
+              ${saved.isSmartReview ? 'SAVED RECALL' : saved.mode === 'exam' ? 'SAVED EXAM' : 'SAVED STUDY'}
             </span>
             <div>
               <strong>${escapeHtml(saved.title)}</strong>
               <span class="muted">
-                &middot; Question ${(saved.currentIndex || 0) + 1} of ${saved.items?.length || 0}
-                &middot; ${savedAnswered} answered
+                &middot; Current score: <strong>${formatPercent(savedScorePct)}</strong>
                 ${saved.timeLimitSeconds > 0 ? `&middot; ${formatSeconds(saved.timerSnapshot?.remainingSeconds || 0)} left` : ''}
               </span>
             </div>
@@ -119,7 +124,7 @@ export function renderHomeView(container) {
                   if (mem.due > 0) {
                     pillHtml = `<span class="pill-gold">${mem.due} due</span>`;
                   } else if (perf.latestScore !== null) {
-                    pillHtml = `<span class="${perf.latestScore >= passingScore ? 'pill-pass' : 'pill-fail'}">${perf.latestScore}%</span>`;
+                    pillHtml = `<span class="${perf.latestScore >= passingScore ? 'pill-pass' : 'pill-fail'}">${formatPercent(perf.latestScore)}</span>`;
                   } else {
                     pillHtml = `<span class="pill-navy">${perf.totalAvailable} items</span>`;
                   }

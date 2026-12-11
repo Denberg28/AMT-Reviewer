@@ -1,4 +1,4 @@
-import { store } from '../state.js';
+import { store, formatPercent } from '../state.js';
 import { formatDurationHuman, formatSeconds } from '../timer.js';
 import { icon } from '../components/icons.js';
 import { isElectronDesktop } from '../storage.js';
@@ -22,13 +22,23 @@ export function renderResultsView(container) {
 
   const avgSec = result.total > 0 ? Math.round(result.timeUsedSeconds / result.total) : 0;
   const dateFormatted = new Date(result.completedAt).toLocaleString();
+  const modeLabel =
+    result.mode === 'exam'
+      ? 'PRACTICE EXAM'
+      : result.mode === 'recall'
+        ? 'SMART RECALL'
+        : 'STUDY SESSION';
 
-  const renderReviewCard = (d, displayNum) => `
+  const hasFirstAttemptDiff =
+    typeof result.firstAttemptPercentage === 'number' &&
+    result.firstAttemptPercentage !== result.percentage;
+
+  const renderReviewCard = (d) => `
     <article class="review-item ${d.isCorrect ? 'rev-pass' : 'rev-fail'}">
       <div class="review-item-head">
         <div class="q-tags">
-          <span class="q-id-badge">${escapeHtml(d.questionId)}</span>
           <span class="q-topic-badge">${escapeHtml(d.topic)}</span>
+          ${d.reinforced ? `<span class="memory-pill box-requeued">Recall Reinforced</span>` : ''}
           ${d.hintUsed ? `<span class="q-hint-badge">Hint Used</span>` : ''}
           ${d.retried ? `<span class="q-retry-badge">Retried</span>` : ''}
         </div>
@@ -37,7 +47,7 @@ export function renderResultsView(container) {
         </span>
       </div>
 
-      <p class="review-question">${displayNum}. ${escapeHtml(d.question)}</p>
+      <p class="review-question">${escapeHtml(d.question)}</p>
 
       <div class="review-choices">
         ${d.choices.map((ch, ci) => {
@@ -70,8 +80,8 @@ export function renderResultsView(container) {
     reviewHtml = `
       ${missedDetails.length > 0 ? `
         <div class="review-group-heading">Missed Answers (${missedDetails.length}) — Focus Here First</div>
-        ${missedDetails.map((d, i) => renderReviewCard(d, i + 1)).join('')}
-      ` : `<div class="empty-state">Zero missed answers — perfect session!</div>`}
+        ${missedDetails.map((d) => renderReviewCard(d)).join('')}
+      ` : `<div class="empty-state">Zero missed answers — 100% session mastery!</div>`}
 
       ${correctDetails.length > 0 ? `
         <details class="correct-collapse" ${missedDetails.length === 0 ? 'open' : ''}>
@@ -79,7 +89,7 @@ export function renderResultsView(container) {
             Show Correct Answers (${correctDetails.length})
           </summary>
           <div class="review-list" style="margin-top:12px;">
-            ${correctDetails.map((d, i) => renderReviewCard(d, i + 1)).join('')}
+            ${correctDetails.map((d) => renderReviewCard(d)).join('')}
           </div>
         </details>
       ` : ''}
@@ -93,7 +103,7 @@ export function renderResultsView(container) {
     });
     reviewHtml = list.length === 0
       ? `<div class="empty-state">No questions match this filter.</div>`
-      : list.map((d, i) => renderReviewCard(d, i + 1)).join('');
+      : list.map((d) => renderReviewCard(d)).join('');
   }
 
   container.innerHTML = `
@@ -105,16 +115,19 @@ export function renderResultsView(container) {
             <span class="result-pill ${result.passed ? 'pill-pass' : 'pill-fail'}">
               ${result.passed ? `${icon('trophy')} PASSED` : `${icon('x')} NEEDS REVIEW`}
             </span>
-            <span class="result-mode-tag">${result.mode === 'exam' ? 'PRACTICE EXAM' : 'STUDY SESSION'}</span>
+            <span class="result-mode-tag">${modeLabel}</span>
             ${result.reason === 'timeout' ? `<span class="result-mode-tag tag-warn">TIME EXPIRED</span>` : ''}
           </div>
           <h1 class="result-title">${escapeHtml(result.title)}</h1>
-          <p class="result-meta">Completed ${escapeHtml(dateFormatted)} &bull; Passing threshold: ${result.passingScore}%</p>
+          <p class="result-meta">
+            Completed ${escapeHtml(dateFormatted)} &bull; Passing threshold: ${result.passingScore}%
+            ${hasFirstAttemptDiff ? ` &bull; First-attempt baseline: ${formatPercent(result.firstAttemptPercentage)}` : ''}
+          </p>
 
           <div class="result-actions no-print">
             ${missedIds.length > 0 ? `
               <button class="btn btn-gold" id="btn-retry-missed">
-                ${icon('retry')} Retry Missed Questions (${missedIds.length})
+                ${icon('retry')} Recall Missed (${missedIds.length})
               </button>
             ` : ''}
             <button class="btn btn-outline-light" id="btn-retry-all">
@@ -131,8 +144,8 @@ export function renderResultsView(container) {
 
         <div class="result-score-dial">
           <div class="score-circle ${result.passed ? 'circle-pass' : 'circle-fail'}">
-            <span class="score-big">${result.percentage}%</span>
-            <span class="score-frac">${result.correct} / ${result.total}</span>
+            <span class="score-big">${formatPercent(result.percentage)}</span>
+            <span class="score-frac">${result.passed ? 'Pass' : 'Review'}</span>
           </div>
         </div>
       </section>
@@ -140,9 +153,13 @@ export function renderResultsView(container) {
       <!-- Key Metrics Row -->
       <section class="kpi-grid">
         <div class="kpi-card">
-          <span class="kpi-label">Score Breakdown</span>
-          <strong class="kpi-value">${result.correct} Correct &bull; ${result.incorrect} Missed</strong>
-          <span class="kpi-sub">${result.answered} of ${result.total} answered</span>
+          <span class="kpi-label">Final Score</span>
+          <strong class="kpi-value">${formatPercent(result.percentage)}</strong>
+          <span class="kpi-sub">
+            ${hasFirstAttemptDiff
+              ? `First try: ${formatPercent(result.firstAttemptPercentage)} → Final: ${formatPercent(result.percentage)}`
+              : `${result.correct} correct &bull; ${result.incorrect} missed`}
+          </span>
         </div>
         <div class="kpi-card">
           <span class="kpi-label">Time Used</span>
@@ -150,14 +167,14 @@ export function renderResultsView(container) {
           <span class="kpi-sub">Avg ${avgSec}s/item &bull; Limit ${result.timeLimitSeconds > 0 ? formatSeconds(result.timeLimitSeconds) : 'Untimed'}</span>
         </div>
         <div class="kpi-card">
+          <span class="kpi-label">Recall &amp; Retries</span>
+          <strong class="kpi-value">${(result.reinforcedCount || 0) + (result.retriesUsed || 0)}</strong>
+          <span class="kpi-sub">${result.reinforcedCount || 0} recalled &bull; ${result.retriesUsed || 0} retried</span>
+        </div>
+        <div class="kpi-card">
           <span class="kpi-label">Hints Used</span>
           <strong class="kpi-value">${result.hintsUsed}</strong>
           <span class="kpi-sub">1 wrong choice eliminated per hint</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-label">Question Retries</span>
-          <strong class="kpi-value">${result.retriesUsed}</strong>
-          <span class="kpi-sub">Live score recalculated on retry</span>
         </div>
       </section>
 
@@ -172,7 +189,7 @@ export function renderResultsView(container) {
             <div class="breakdown-row">
               <div class="breakdown-label">
                 <strong>${escapeHtml(b.subjectName)}</strong>
-                <span>${b.correct}/${b.total} (${b.percentage}%)</span>
+                <span class="mono"><strong>${formatPercent(b.percentage)}</strong></span>
               </div>
               <div class="progress-track">
                 <div class="progress-bar ${b.percentage >= result.passingScore ? 'bar-pass' : 'bar-fail'}" style="width: ${b.percentage}%"></div>
@@ -182,7 +199,7 @@ export function renderResultsView(container) {
         </div>
       </section>
 
-      <!-- Detailed Question Review (Missed First by Default — AE Reviewer pattern) -->
+      <!-- Detailed Question Review (Missed First by Default) -->
       <section class="panel-card">
         <div class="panel-head">
           <h2>Session Review</h2>
@@ -207,18 +224,20 @@ export function renderResultsView(container) {
       subjectIds: result.subjectIds,
       questionIds: missedIds,
       timeMinutes: 0,
-      title: `Retry Missed — ${result.title}`,
+      title: `Recall Missed — ${result.title}`,
+      isSmartReview: true,
     });
     if (!res.ok) showToast(res.error, 'warning');
   });
 
   container.querySelector('#btn-retry-all')?.addEventListener('click', () => {
     const res = store.startSession({
-      mode: result.mode,
+      mode: result.mode === 'exam' ? 'exam' : 'study',
       subjectIds: result.subjectIds,
       questionIds: allIds,
       timeMinutes: Math.round(result.timeLimitSeconds / 60),
       title: result.title,
+      isSmartReview: result.mode === 'recall',
     });
     if (!res.ok) showToast(res.error, 'warning');
   });
