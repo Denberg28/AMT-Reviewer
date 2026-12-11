@@ -4,6 +4,7 @@ import { formatSeconds } from '../timer.js';
 import { icon } from '../components/icons.js';
 import { openCalculatorModal } from '../components/calculator.js';
 import { showToast } from '../components/toast.js';
+import { escapeHtml } from '../utils/escape.js';
 
 let notePanelOpen = false;
 let paletteDrawerOpen = false;
@@ -119,7 +120,7 @@ export function renderSessionView(container) {
           <span class="mode-badge ${isStudy ? 'badge-study' : 'badge-exam'}">
             ${ses.isSmartReview ? 'RECALL' : isStudy ? 'STUDY' : 'EXAM'}
           </span>
-          <strong class="session-name">${ses.title}</strong>
+          <strong class="session-name">${escapeHtml(ses.title)}</strong>
           <span class="session-sep">&middot;</span>
           <span class="session-counter mono">${idx + 1} / ${ses.items.length}</span>
         </div>
@@ -173,19 +174,19 @@ export function renderSessionView(container) {
             <div class="question-card zen-card">
               <div class="zen-meta-line">
                 <div class="zen-meta-left">
-                  <span class="zen-topic">${q.topic || (sub ? sub.name : '')}</span>
+                  <span class="zen-topic">${escapeHtml(q.topic || (sub ? sub.name : ''))}</span>
                   <span class="zen-dot">&middot;</span>
-                  <span class="zen-qid mono">${q.id}</span>
+                  <span class="zen-qid mono">${escapeHtml(q.id)}</span>
                   <span class="memory-pill ${boxInfo.cls}">${boxInfo.label}</span>
                   ${q.isRequeued ? `<span class="memory-pill box-requeued">Recall Check</span>` : ''}
                   ${answer?.retried ? `<span class="memory-pill box-retried">Retried</span>` : ''}
                 </div>
                 ${store.data.preferences.showReferences && q.reference ? `
-                  <span class="q-ref">${q.reference}</span>
+                  <span class="q-ref">${escapeHtml(q.reference)}</span>
                 ` : ''}
               </div>
 
-              <div class="question-stem zen-stem">${q.question}</div>
+              <div class="question-stem zen-stem">${escapeHtml(q.question)}</div>
 
               <!-- Choices -->
               <div class="choices-list" role="radiogroup" aria-label="Answer choices">
@@ -205,13 +206,13 @@ export function renderSessionView(container) {
                       statusIcon = `<span class="choice-indicator ind-correct">${icon('check')}</span>`;
                     } else if (isSelected && !isCorrectChoice) {
                       stateClass = 'choice-incorrect';
-                      statusIcon = `<span class="choice-indicator ind-incorrect">${icon('x')}</span>`;
+                      statusIcon = `<span class="choice-indicator ind-incorrect">${icon('x')} Your answer</span>`;
                     } else {
                       stateClass = 'choice-muted';
                     }
                   } else if (isSelected) {
                     stateClass = 'choice-selected';
-                    statusIcon = `<span class="choice-indicator ind-selected">Selected</span>`;
+                    statusIcon = `<span class="choice-indicator ind-selected">Your answer</span>`;
                   }
 
                   return `
@@ -222,7 +223,7 @@ export function renderSessionView(container) {
                       ${isEliminated || (isStudy && isAnswered) ? 'disabled' : ''}
                     >
                       <span class="choice-letter">${letters[cIdx]}</span>
-                      <span class="choice-text">${choiceText}</span>
+                      <span class="choice-text">${escapeHtml(choiceText)}</span>
                       ${isEliminated ? `<span class="choice-indicator ind-eliminated">Eliminated</span>` : statusIcon}
                     </button>
                   `;
@@ -245,8 +246,8 @@ export function renderSessionView(container) {
                     ` : ''}
                   </div>
                   ${q.explanation
-                    ? `<p class="exp-body">${q.explanation}</p>`
-                    : `<p class="exp-body">${q.choices[q.correctIndex]}</p>`}
+                    ? `<p class="exp-body">${escapeHtml(q.explanation)}</p>`
+                    : `<p class="exp-body">${escapeHtml(q.choices[q.correctIndex])}</p>`}
 
                   <!-- Active Recall Memory Interval Selector -->
                   <div class="recall-rating-bar">
@@ -318,7 +319,7 @@ export function renderSessionView(container) {
               ${notePanelOpen ? `
                 <div class="note-drawer">
                   <div class="note-drawer-head">
-                    <label for="q-note-textarea"><strong>Study Note (${q.id})</strong></label>
+                    <label for="q-note-textarea"><strong>Study Note (${escapeHtml(q.id)})</strong></label>
                     <button type="button" class="btn btn-navy btn-xs" id="btn-save-note">Save</button>
                   </div>
                   <textarea
@@ -326,17 +327,21 @@ export function renderSessionView(container) {
                     class="note-textarea"
                     rows="2"
                     placeholder="Add a brief memory cue or formula..."
-                  >${savedNote}</textarea>
+                  >${escapeHtml(savedNote)}</textarea>
                 </div>
               ` : ''}
             </div>
 
-            <!-- Minimal Prev / Next Footer -->
+            <!-- Minimal Prev / Save & Exit / Next Footer -->
             <div class="session-footer-nav">
               <button type="button" class="btn btn-ghost btn-sm" id="btn-prev-q" ${idx === 0 ? 'disabled' : ''}>
                 ${icon('arrowLeft')} Previous
               </button>
-              <button type="button" class="link-btn" id="btn-abandon-session">Exit</button>
+              <div class="footer-center-actions">
+                <button type="button" class="link-btn" id="btn-save-exit-session" title="Save exact progress and resume later">
+                  Save &amp; Exit
+                </button>
+              </div>
               ${idx < ses.items.length - 1 ? `
                 <button type="button" class="btn btn-navy btn-sm" id="btn-next-q">
                   Next ${icon('arrowRight')}
@@ -402,7 +407,6 @@ export function renderSessionView(container) {
     </div>
   `;
 
-  // Wire choices
   container.querySelectorAll('[data-choice-index]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const choiceIdx = Number(btn.dataset.choiceIndex);
@@ -416,7 +420,6 @@ export function renderSessionView(container) {
     });
   });
 
-  // Spaced repetition confidence rating buttons
   container.querySelectorAll('[data-rate]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const r = btn.dataset.rate;
@@ -433,13 +436,11 @@ export function renderSessionView(container) {
     });
   });
 
-  // Toggle collapsible palette drawer
   container.querySelector('#btn-toggle-palette')?.addEventListener('click', () => {
     paletteDrawerOpen = !paletteDrawerOpen;
     renderSessionView(container);
   });
 
-  // Hint
   container.querySelector('#btn-use-hint')?.addEventListener('click', () => {
     const res = store.useHintOnCurrent();
     if (res.ok) {
@@ -450,7 +451,6 @@ export function renderSessionView(container) {
     }
   });
 
-  // Retry
   const handleRetry = () => {
     const res = store.retryCurrentQuestion();
     if (res.ok) showToast('Question reset — try again to update your score.', 'info');
@@ -458,13 +458,11 @@ export function renderSessionView(container) {
   container.querySelector('#btn-retry-question')?.addEventListener('click', handleRetry);
   container.querySelector('#btn-retry-inline')?.addEventListener('click', handleRetry);
 
-  // Flag
   container.querySelector('#btn-flag-question')?.addEventListener('click', () => {
     const nowFlagged = store.toggleFlag(q.id);
     showToast(nowFlagged ? `Flagged ${q.id}.` : `Unflagged ${q.id}.`, 'info');
   });
 
-  // Notes
   container.querySelector('#btn-toggle-note')?.addEventListener('click', () => {
     notePanelOpen = !notePanelOpen;
     renderSessionView(container);
@@ -504,9 +502,8 @@ export function renderSessionView(container) {
   container.querySelector('#btn-finish-session')?.addEventListener('click', handleFinish);
   container.querySelector('#btn-finish-bottom')?.addEventListener('click', handleFinish);
 
-  container.querySelector('#btn-abandon-session')?.addEventListener('click', () => {
-    if (window.confirm('Exit this session without generating a score report?')) {
-      store.abandonSession();
-    }
+  container.querySelector('#btn-save-exit-session')?.addEventListener('click', () => {
+    store.saveAndExitSession();
+    showToast('Session saved — resume anytime from Study Hub.', 'success');
   });
 }

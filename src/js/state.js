@@ -38,10 +38,10 @@ function createEmptyStore() {
     deletedDefaultIds: [],
     flaggedIds: [],
     notesById: {},
-    // questionStats[qId] = { attempts, correct, lastCorrect, missed, box (0..4), nextReviewAt (ms), lastSeenAt (ms) }
     questionStats: {},
     history: [],
-    studyActivity: {}, // { 'YYYY-MM-DD': countReviewed }
+    studyActivity: {},
+    savedSession: null, // Unfinished session snapshot for Save & Resume (AE Reviewer feature)
     preferences: { ...DEFAULT_PREFERENCES },
   };
 }
@@ -69,11 +69,12 @@ class AppStore {
 
   async init() {
     const loaded = await loadPersistedData();
-    if (loaded) {
+    if (loaded && typeof loaded === 'object') {
       this.data = {
         ...createEmptyStore(),
         ...loaded,
         studyActivity: loaded.studyActivity || {},
+        savedSession: loaded.savedSession || null,
         preferences: {
           ...DEFAULT_PREFERENCES,
           ...(loaded.preferences || {}),
@@ -285,11 +286,51 @@ class AppStore {
     return { added, affectedSubjects: Array.from(affectedSet) };
   }
 
+  // --- PROGRESS BACKUP & RESTORE (Adapted from AE Reviewer) ---
+
+  buildProgressBackup() {
+    return {
+      schema: 'amt-reviewer-progress-backup',
+      version: '1.2.0',
+      exportedAt: new Date().toISOString(),
+      flaggedIds: this.data.flaggedIds || [],
+      notesById: this.data.notesById || {},
+      questionStats: this.data.questionStats || {},
+      history: this.data.history || [],
+      studyActivity: this.data.studyActivity || {},
+      savedSession: this.data.savedSession || null,
+      preferences: this.data.preferences || { ...DEFAULT_PREFERENCES },
+    };
+  }
+
+  restoreProgressBackup(payload) {
+    if (!payload || typeof payload !== 'object' || payload.schema !== 'amt-reviewer-progress-backup') {
+      return { ok: false, error: 'Invalid progress backup file.' };
+    }
+    this.data.flaggedIds = Array.isArray(payload.flaggedIds) ? payload.flaggedIds.map(String) : [];
+    this.data.notesById = payload.notesById && typeof payload.notesById === 'object' ? payload.notesById : {};
+    this.data.questionStats = payload.questionStats && typeof payload.questionStats === 'object' ? payload.questionStats : {};
+    this.data.history = Array.isArray(payload.history) ? payload.history.slice(0, 100) : [];
+    this.data.studyActivity = payload.studyActivity && typeof payload.studyActivity === 'object' ? payload.studyActivity : {};
+    this.data.savedSession = payload.savedSession && typeof payload.savedSession === 'object' ? payload.savedSession : null;
+    if (payload.preferences && typeof payload.preferences === 'object') {
+      this.data.preferences = { ...DEFAULT_PREFERENCES, ...payload.preferences };
+    }
+    this.persist();
+    this.notify();
+    return {
+      ok: true,
+      sessions: this.data.history.length,
+      trackedItems: Object.keys(this.data.questionStats).length,
+    };
+  }
+
   resetAllProgress() {
     this.data.questionStats = {};
     this.data.history = [];
     this.data.flaggedIds = [];
     this.data.studyActivity = {};
+    this.data.savedSession = null;
     this.lastResult = null;
     this.persist();
     this.notify();
@@ -307,10 +348,10 @@ class AppStore {
     const activity = this.data.studyActivity || {};
     const today = todayDateKey();
     const todayCount = activity[today] || 0;
+    const activeDays = Object.values(activity).filter((v) => v > 0).length;
 
     let streak = 0;
     const cursor = new Date();
-    // If nothing reviewed today yet, still count streak up to yesterday
     if (todayCount === 0) {
       cursor.setDate(cursor.getDate() - 1);
     }
@@ -323,7 +364,7 @@ class AppStore {
         break;
       }
     }
-    return { streak, todayCount };
+    return { streak, todayCount, activeDays };
   }
 
   getMemoryBreakdown(questionList) {
@@ -419,7 +460,7 @@ class AppStore {
   getOverallStats() {
     const allQs = this.getAllQuestions();
     const memory = this.getMemoryBreakdown(allQs);
-    const { streak, todayCount } = this.getStudyStreak();
+    const { streak, todayCount, activeDays } = this.getStudyStreak();
 
     let totalAttempted = 0;
     let totalCorrectLast = 0;
@@ -453,10 +494,25 @@ class AppStore {
       memory,
       streak,
       todayCount,
+      activeDays,
     };
   }
 
-  // --- SMART SPACED-REPETITION SESSION BUILDER ---
+  // --- ADAPTIVE SELECTION (Prioritizes Weak -> Due -> Unseen spread across topics) ---
+
+  _selectAdaptive(pool, limit) {
+    const now = Date.now();
+    const weak = shuffleArray(pool.filter((q) => this.getQuestionBox(q.id) === 1));
+    const due = shuffleArray(
+      pool.filter((q) => this.getQuestionBox(q.id) >= 2 && this.isDueForReview(q.id, now))
+    );
+    const unseen = shuffleArray(pool.filter((q) => this.getQuestionBox(q.id) === 0));
+    const rest = shuffleArray(
+      pool.filter((q) => this.getQuestionBox(q.id) >= 2 && !this.isDueForReview(q.id, now))
+    );
+    const ordered = [...weak, ...due, ...unseen, ...rest];
+    return limit && limit > 0 ? ordered.slice(0, limit) : ordered;
+  }
 
   startSmartReviewSession({ subjectId = null, targetCount = 20 } = {}) {
     const pool = subjectId ? this.getQuestionsBySubject(subjectId) : this.getAllQuestions();
@@ -464,36 +520,27 @@ class AppStore {
       return { ok: false, error: 'No questions loaded yet. Upload a dataset in Question Bank first.' };
     }
 
-    const now = Date.now();
-    const dueWeak = shuffleArray(pool.filter((q) => this.getQuestionBox(q.id) === 1));
-    const dueScheduled = shuffleArray(
-      pool.filter((q) => this.getQuestionBox(q.id) >= 2 && this.isDueForReview(q.id, now))
-    );
-    const unseen = shuffleArray(pool.filter((q) => this.getQuestionBox(q.id) === 0));
-    const other = shuffleArray(
-      pool.filter((q) => this.getQuestionBox(q.id) >= 2 && !this.isDueForReview(q.id, now))
-    );
-
-    const prioritized = [...dueWeak, ...dueScheduled, ...unseen, ...other].slice(0, targetCount);
+    const prioritized = this._selectAdaptive(pool, targetCount);
     const sub = subjectId ? getSubjectById(subjectId) : null;
 
     return this.startSession({
       mode: 'study',
       subjectIds: subjectId ? [subjectId] : [...new Set(prioritized.map((q) => q.subjectId))],
       questionIds: prioritized.map((q) => q.id),
-      timeMinutes: 0, // Untimed calm active-recall flow with elapsed clock
+      timeMinutes: 0,
       title: sub ? `Smart Recall — ${sub.name}` : 'Smart Spaced-Repetition Recall',
       isSmartReview: true,
     });
   }
 
-  // --- SESSION LIFECYCLE ---
+  // --- SESSION LIFECYCLE + SAVE & RESUME ---
 
   startSession({
     mode = 'study',
     subjectIds = [],
-    filter = 'all', // 'all' | 'due' | 'missed' | 'flagged' | 'unseen'
+    filter = 'all',
     topicFilter = 'all',
+    selectionMode = 'adaptive', // 'adaptive' | 'random' | 'sequential'
     questionLimit = null,
     timeMinutes = null,
     questionIds = null,
@@ -527,12 +574,20 @@ class AppStore {
       return { ok: false, error: 'No questions matched this selection.' };
     }
 
-    if (!isSmartReview && (this.data.preferences.shuffleQuestions || (mode === 'exam' && questionLimit && pool.length > questionLimit))) {
-      pool = shuffleArray(pool);
-    }
+    const limitNum = questionLimit && Number(questionLimit) > 0 ? Number(questionLimit) : null;
 
-    if (questionLimit && Number(questionLimit) > 0 && pool.length > Number(questionLimit)) {
-      pool = pool.slice(0, Number(questionLimit));
+    if (!isSmartReview) {
+      if (selectionMode === 'adaptive') {
+        pool = this._selectAdaptive(pool, limitNum);
+      } else if (selectionMode === 'random' || (mode === 'exam' && limitNum && pool.length > limitNum)) {
+        pool = shuffleArray(pool);
+        if (limitNum) pool = pool.slice(0, limitNum);
+      } else {
+        if (this.data.preferences.shuffleQuestions && selectionMode !== 'sequential') {
+          pool = shuffleArray(pool);
+        }
+        if (limitNum) pool = pool.slice(0, limitNum);
+      }
     }
 
     const items = pool.map((q) => {
@@ -589,7 +644,7 @@ class AppStore {
       currentIndex: 0,
       answers: {},
       eliminatedChoices: {},
-      confidenceRatings: {}, // { [idx]: 'again' | 'hard' | 'good' | 'easy' }
+      confidenceRatings: {},
       requeuedIds: new Set(),
       hintsUsed: 0,
       retriesUsed: 0,
@@ -603,12 +658,25 @@ class AppStore {
       },
     };
 
+    this._startSessionTimer(totalSeconds, 0);
+    this._saveSessionSnapshot();
+    this.currentView = 'session';
+    this.notify();
+    return { ok: true };
+  }
+
+  _startSessionTimer(remainingSeconds, elapsedOffset = 0) {
+    this.stopActiveTimer();
     this.timer = new SessionTimer({
-      totalSeconds,
+      totalSeconds: remainingSeconds,
       onTick: (snap) => {
         if (this.activeSession) {
-          this.activeSession.timerSnapshot = snap;
-          this.notifyTimer(snap);
+          this.activeSession.timerSnapshot = {
+            ...snap,
+            totalSeconds: this.activeSession.timeLimitSeconds,
+            elapsedSeconds: elapsedOffset + snap.elapsedSeconds,
+          };
+          this.notifyTimer(this.activeSession.timerSnapshot);
         }
       },
       onExpire: () => {
@@ -618,10 +686,76 @@ class AppStore {
       },
     });
     this.timer.start();
+  }
 
+  _saveSessionSnapshot() {
+    const ses = this.activeSession;
+    if (!ses || ses.finished) return;
+    this.data.savedSession = {
+      id: ses.id,
+      mode: ses.mode,
+      isSmartReview: ses.isSmartReview,
+      title: ses.title,
+      subjectIds: ses.subjectIds,
+      filter: ses.filter,
+      startedAt: ses.startedAt,
+      savedAt: new Date().toISOString(),
+      timeLimitSeconds: ses.timeLimitSeconds,
+      items: ses.items,
+      currentIndex: ses.currentIndex,
+      answers: ses.answers,
+      eliminatedChoices: ses.eliminatedChoices,
+      confidenceRatings: ses.confidenceRatings,
+      requeuedIds: Array.from(ses.requeuedIds || []),
+      hintsUsed: ses.hintsUsed,
+      retriesUsed: ses.retriesUsed,
+      timerSnapshot: ses.timerSnapshot,
+    };
+    this.persist();
+  }
+
+  saveAndExitSession() {
+    if (!this.activeSession) return;
+    this._saveSessionSnapshot();
+    this.stopActiveTimer();
+    this.activeSession = null;
+    this.currentView = 'home';
+    this.notify();
+  }
+
+  resumeSavedSession() {
+    const snap = this.data.savedSession;
+    if (!snap || !Array.isArray(snap.items) || snap.items.length === 0) {
+      return { ok: false, error: 'No unfinished session found.' };
+    }
+
+    this.stopActiveTimer();
+    const timerSnap = snap.timerSnapshot || {
+      totalSeconds: snap.timeLimitSeconds || 0,
+      remainingSeconds: snap.timeLimitSeconds || 0,
+      elapsedSeconds: 0,
+      paused: false,
+      urgency: 'normal',
+    };
+
+    this.activeSession = {
+      ...snap,
+      requeuedIds: new Set(snap.requeuedIds || []),
+      finished: false,
+      timerSnapshot: { ...timerSnap, paused: false },
+    };
+
+    const remaining = snap.timeLimitSeconds > 0 ? Math.max(1, timerSnap.remainingSeconds) : 0;
+    this._startSessionTimer(remaining, timerSnap.elapsedSeconds || 0);
     this.currentView = 'session';
     this.notify();
     return { ok: true };
+  }
+
+  discardSavedSession() {
+    this.data.savedSession = null;
+    this.persist();
+    this.notify();
   }
 
   stopActiveTimer() {
@@ -634,7 +768,11 @@ class AppStore {
   toggleTimerPause() {
     if (!this.timer || !this.activeSession) return false;
     const paused = this.timer.togglePause();
-    this.activeSession.timerSnapshot = this.timer.getSnapshot();
+    this.activeSession.timerSnapshot = {
+      ...this.activeSession.timerSnapshot,
+      paused,
+    };
+    this._saveSessionSnapshot();
     this.notify();
     return paused;
   }
@@ -643,6 +781,7 @@ class AppStore {
     if (!this.activeSession) return;
     const max = this.activeSession.items.length - 1;
     this.activeSession.currentIndex = Math.max(0, Math.min(max, index));
+    this._saveSessionSnapshot();
     this.notify();
   }
 
@@ -677,7 +816,6 @@ class AppStore {
       this._recordQuestionStat(q.id, isCorrect, { usedHint });
       this._incrementDailyActivity();
 
-      // Memory retention loop: if missed in Study Mode, re-queue once 3-4 cards later for spaced reinforcement
       if (
         !isCorrect &&
         this.data.preferences.requeueMissedInStudy &&
@@ -690,20 +828,15 @@ class AppStore {
           ...q,
           isRequeued: true,
         });
-        // Shift existing keyed state for indices >= insertAt (rare, only if user jumped ahead)
         requeued = true;
       }
-
-      this.persist();
     }
 
+    this._saveSessionSnapshot();
     this.notify();
     return { isCorrect, q, requeued };
   }
 
-  /**
-   * Optional self-rating in Study Mode to fine-tune Spaced Repetition review interval.
-   */
   rateMemoryConfidence(rating) {
     const ses = this.activeSession;
     if (!ses || ses.mode !== 'study') return null;
@@ -746,7 +879,7 @@ class AppStore {
     st.lastSeenAt = now;
     this.data.questionStats[q.id] = st;
     ses.confidenceRatings[idx] = rating;
-    this.persist();
+    this._saveSessionSnapshot();
     this.notify();
     return { rating, box: st.box };
   }
@@ -793,6 +926,7 @@ class AppStore {
       ses.answers[idx].selectedIndex = null;
     }
 
+    this._saveSessionSnapshot();
     this.notify();
     return {
       ok: true,
@@ -819,6 +953,7 @@ class AppStore {
     };
     delete ses.confidenceRatings[idx];
     ses.retriesUsed += 1;
+    this._saveSessionSnapshot();
     this.notify();
     return { ok: true };
   }
@@ -941,6 +1076,7 @@ class AppStore {
 
     this.lastResult = result;
     this.activeSession = null;
+    this.data.savedSession = null;
     this.persist();
     this.currentView = 'results';
     this.notify();
@@ -950,6 +1086,8 @@ class AppStore {
   abandonSession() {
     this.stopActiveTimer();
     this.activeSession = null;
+    this.data.savedSession = null;
+    this.persist();
     this.currentView = 'home';
     this.notify();
   }
@@ -988,9 +1126,9 @@ class AppStore {
 
     const prevBox = typeof existing.box === 'number' ? existing.box : 0;
     if (!isCorrect) {
-      existing.box = 1; // Weak — needs immediate reinforcement
+      existing.box = 1;
     } else if (usedHint) {
-      existing.box = Math.max(2, Math.min(prevBox || 2, 2)); // Cap at Learning if Hint assisted
+      existing.box = Math.max(2, Math.min(prevBox || 2, 2));
     } else {
       existing.box = Math.min(4, Math.max(2, prevBox + 1));
     }

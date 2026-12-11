@@ -3,6 +3,8 @@ import { store } from '../state.js';
 import { icon } from '../components/icons.js';
 import { openLaunchModal } from '../components/launchModal.js';
 import { showToast } from '../components/toast.js';
+import { formatSeconds } from '../timer.js';
+import { escapeHtml } from '../utils/escape.js';
 
 export function renderHomeView(container) {
   const overall = store.getOverallStats();
@@ -11,6 +13,10 @@ export function renderHomeView(container) {
   const populatedSubjectIds = SUBJECTS
     .filter((s) => store.getQuestionsBySubject(s.id).length > 0)
     .map((s) => s.id);
+  const saved = !store.activeSession ? store.data.savedSession : null;
+  const savedAnswered = saved
+    ? Object.values(saved.answers || {}).filter((a) => a && a.selectedIndex !== null).length
+    : 0;
 
   container.innerHTML = `
     <div class="view-page home-page">
@@ -65,14 +71,37 @@ export function renderHomeView(container) {
         </div>
       </section>
 
+      <!-- Save & Resume Unfinished Session Banner (Adapted from AE Reviewer) -->
+      ${saved ? `
+        <section class="resume-banner" aria-label="Unfinished Session">
+          <div class="resume-info">
+            <span class="mode-badge ${saved.mode === 'exam' ? 'badge-exam' : 'badge-study'}">
+              ${saved.mode === 'exam' ? 'SAVED EXAM' : 'SAVED STUDY'}
+            </span>
+            <div>
+              <strong>${escapeHtml(saved.title)}</strong>
+              <span class="muted">
+                &middot; Question ${(saved.currentIndex || 0) + 1} of ${saved.items?.length || 0}
+                &middot; ${savedAnswered} answered
+                ${saved.timeLimitSeconds > 0 ? `&middot; ${formatSeconds(saved.timerSnapshot?.remainingSeconds || 0)} left` : ''}
+              </span>
+            </div>
+          </div>
+          <div class="resume-actions">
+            <button class="btn btn-gold btn-sm" id="btn-resume-saved">${icon('play')} Resume Session</button>
+            <button class="btn btn-ghost btn-sm" id="btn-discard-saved">Discard</button>
+          </div>
+        </section>
+      ` : ''}
+
       <!-- Subject Categories (Core & Rating) -->
       ${SUBJECT_CATEGORIES.map((category) => {
         const subjects = SUBJECTS.filter((s) => s.category === category.id);
         return `
           <section class="category-section" aria-labelledby="cat-${category.id}">
             <div class="section-header">
-              <h2 class="section-title" id="cat-${category.id}">${category.name}</h2>
-              <span class="section-spec">${category.typicalItemsLabel} &middot; ${category.typicalTimeLabel}</span>
+              <h2 class="section-title" id="cat-${category.id}">${escapeHtml(category.name)}</h2>
+              <span class="section-spec">${escapeHtml(category.typicalItemsLabel)} &middot; ${escapeHtml(category.typicalTimeLabel)}</span>
             </div>
 
             <div class="subject-grid ${category.id === 'rating' ? 'subject-grid-rating' : ''}">
@@ -99,14 +128,14 @@ export function renderHomeView(container) {
                 return `
                   <article class="subject-card ${isBlank ? 'subject-card-blank' : ''}" data-subject-id="${sub.id}">
                     <div class="subject-card-top">
-                      <h3 class="subject-name">${sub.name}</h3>
+                      <h3 class="subject-name">${escapeHtml(sub.name)}</h3>
                       ${pillHtml}
                     </div>
 
                     <div class="subject-inline-spec">
                       ${isBlank
-                        ? `<span>0 loaded &middot; ${sub.officialItemCount}-item exam &middot; ${sub.timeAllocationLabel}</span>`
-                        : `<span>${perf.totalAvailable} loaded &middot; ${sub.officialItemCount}-item exam &middot; ${sub.timeAllocationLabel}</span>`}
+                        ? `<span>0 loaded &middot; ${sub.officialItemCount}-item exam &middot; ${escapeHtml(sub.timeAllocationLabel)}</span>`
+                        : `<span>${perf.totalAvailable} loaded &middot; ${sub.officialItemCount}-item exam &middot; ${escapeHtml(sub.timeAllocationLabel)}</span>`}
                     </div>
 
                     ${!isBlank ? `
@@ -149,6 +178,18 @@ export function renderHomeView(container) {
       }).join('')}
     </div>
   `;
+
+  container.querySelector('#btn-resume-saved')?.addEventListener('click', () => {
+    const res = store.resumeSavedSession();
+    if (!res.ok) showToast(res.error, 'warning');
+  });
+
+  container.querySelector('#btn-discard-saved')?.addEventListener('click', () => {
+    if (window.confirm('Discard the saved unfinished session?')) {
+      store.discardSavedSession();
+      showToast('Saved session discarded.', 'info');
+    }
+  });
 
   container.querySelector('#hero-smart-recall')?.addEventListener('click', () => {
     const res = store.startSmartReviewSession({ targetCount: 20 });
@@ -202,6 +243,7 @@ export function renderHomeView(container) {
         mode: 'exam',
         subjectIds: [subjectId],
         filter: 'all',
+        selectionMode: 'adaptive',
         questionLimit: sub.officialItemCount,
         timeMinutes: minutes,
         title: sub.name,

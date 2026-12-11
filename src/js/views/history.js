@@ -3,12 +3,13 @@ import { store } from '../state.js';
 import { formatDurationHuman } from '../timer.js';
 import { icon } from '../components/icons.js';
 import { showToast } from '../components/toast.js';
+import { escapeHtml } from '../utils/escape.js';
 
 let selectedTopicSubject = 'powerplant';
 
 export function renderHistoryView(container) {
   const overall = store.getOverallStats();
-  const { memory, streak, todayCount } = overall;
+  const { memory, streak, todayCount, activeDays } = overall;
   const history = store.data.history || [];
   const passingScore = store.data.preferences.passingScore || 70;
   const populatedSubs = SUBJECTS.filter((s) => store.getQuestionsBySubject(s.id).length > 0);
@@ -17,12 +18,21 @@ export function renderHistoryView(container) {
   }
   const topicStats = store.getTopicRetentionStats(selectedTopicSubject);
 
+  const readinessState =
+    overall.overallAccuracy === null
+      ? 'Unestablished'
+      : overall.overallAccuracy >= 85 && overall.totalAttempted >= 30
+        ? 'On Track'
+        : overall.overallAccuracy >= passingScore
+          ? 'Building'
+          : 'Needs Focus';
+
   container.innerHTML = `
     <div class="view-page history-page">
       <div class="page-header">
         <div>
-          <h1 class="page-title">Progress &amp; Memory Retention</h1>
-          <p class="page-subtitle">Spaced repetition mastery, weakest topics, and past session scores.</p>
+          <h1 class="page-title">Progress &amp; Readiness</h1>
+          <p class="page-subtitle">Commitment, competence, and readiness across your AMT subjects.</p>
         </div>
         <div class="header-btn-group">
           ${memory.due > 0 ? `
@@ -38,31 +48,26 @@ export function renderHistoryView(container) {
         </div>
       </div>
 
-      <!-- 4-Box Leitner Memory Retention Overview -->
-      <section class="kpi-grid">
-        <div class="kpi-card">
-          <span class="kpi-label">Mastered (Box 4)</span>
-          <strong class="kpi-value text-pass">${memory.mastered}</strong>
-          <span class="kpi-sub">Reviewed at 7-day intervals</span>
+      <!-- Commitment · Competence · Readiness Pillars (Adapted from AE Reviewer) -->
+      <section class="pillars-grid">
+        <div class="kpi-card pillar-kpi">
+          <span class="kpi-label">Commitment</span>
+          <strong class="kpi-value">${streak} ${streak === 1 ? 'day' : 'days'} streak</strong>
+          <span class="kpi-sub">${activeDays} active ${activeDays === 1 ? 'day' : 'days'} &middot; ${todayCount} reviewed today &middot; ${history.length} sessions</span>
         </div>
-        <div class="kpi-card">
-          <span class="kpi-label">Learning (Box 2–3)</span>
-          <strong class="kpi-value">${memory.learning}</strong>
-          <span class="kpi-sub">1–3 day spaced intervals</span>
+        <div class="kpi-card pillar-kpi">
+          <span class="kpi-label">Competence</span>
+          <strong class="kpi-value">${overall.overallAccuracy !== null ? `${overall.overallAccuracy}%` : '--'}</strong>
+          <span class="kpi-sub">${memory.mastered} mastered &middot; ${memory.learning} learning &middot; ${memory.weak} weak</span>
         </div>
-        <div class="kpi-card">
-          <span class="kpi-label">Weak / Due Now</span>
-          <strong class="kpi-value text-fail">${memory.weak} <span class="muted">(${memory.due} due)</span></strong>
-          <span class="kpi-sub">Re-queued for active recall</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-label">Daily Consistency</span>
-          <strong class="kpi-value">${streak} ${streak === 1 ? 'day' : 'days'}</strong>
-          <span class="kpi-sub">${todayCount} reviewed today &middot; ${overall.overallAccuracy !== null ? `${overall.overallAccuracy}% acc` : '--'}</span>
+        <div class="kpi-card pillar-kpi">
+          <span class="kpi-label">Readiness</span>
+          <strong class="kpi-value ${readinessState === 'On Track' ? 'text-pass' : ''}">${readinessState}</strong>
+          <span class="kpi-sub">${overall.populatedSubjects}/${SUBJECTS.length} subjects loaded &middot; Pass target ${passingScore}%</span>
         </div>
       </section>
 
-      <!-- Topic-Level Retention Breakdown (Focus on Weakest Topics) -->
+      <!-- Topic-Level Retention Breakdown -->
       ${populatedSubs.length > 0 ? `
         <section class="panel-card">
           <div class="panel-head">
@@ -73,10 +78,10 @@ export function renderHistoryView(container) {
             ${populatedSubs.length > 1 ? `
               <select id="topic-sub-select" class="form-select pref-select">
                 ${populatedSubs.map((s) => `
-                  <option value="${s.id}" ${s.id === selectedTopicSubject ? 'selected' : ''}>${s.name}</option>
+                  <option value="${s.id}" ${s.id === selectedTopicSubject ? 'selected' : ''}>${escapeHtml(s.name)}</option>
                 `).join('')}
               </select>
-            ` : `<span class="pill-navy">${populatedSubs[0].name}</span>`}
+            ` : `<span class="pill-navy">${escapeHtml(populatedSubs[0].name)}</span>`}
           </div>
 
           <div class="topic-retention-grid">
@@ -87,7 +92,7 @@ export function renderHistoryView(container) {
               return `
                 <div class="topic-ret-card">
                   <div class="topic-ret-top">
-                    <strong class="topic-ret-name">${tp.topic}</strong>
+                    <strong class="topic-ret-name">${escapeHtml(tp.topic)}</strong>
                     <span class="mono muted">${tp.total}</span>
                   </div>
                   <div class="memory-bar-track">
@@ -97,7 +102,7 @@ export function renderHistoryView(container) {
                   </div>
                   <div class="topic-ret-foot">
                     <span class="muted">${tp.mastered} mastered &middot; ${tp.weak} weak</span>
-                    <button class="link-btn" data-drill-topic="${tp.topic.replace(/"/g, '&quot;')}">Drill &rarr;</button>
+                    <button class="link-btn" data-drill-topic="${escapeHtml(tp.topic)}">Drill &rarr;</button>
                   </div>
                 </div>
               `;
@@ -132,7 +137,7 @@ export function renderHistoryView(container) {
               <div class="mastery-row">
                 <div class="mastery-info">
                   <div class="mastery-title-line">
-                    <strong>${sub.name}</strong>
+                    <strong>${escapeHtml(sub.name)}</strong>
                     ${badge}
                   </div>
                   <div class="mastery-sub-line">
@@ -191,13 +196,13 @@ export function renderHistoryView(container) {
               <tbody>
                 ${history.map((h) => `
                   <tr>
-                    <td class="muted">${new Date(h.completedAt).toLocaleDateString()}</td>
-                    <td><strong>${h.title}</strong></td>
+                    <td class="muted">${escapeHtml(new Date(h.completedAt).toLocaleDateString())}</td>
+                    <td><strong>${escapeHtml(h.title)}</strong></td>
                     <td><span class="mode-tag-sm ${h.mode === 'exam' ? 'tag-exam' : 'tag-study'}">${h.mode === 'exam' ? 'Exam' : 'Study'}</span></td>
                     <td class="mono"><strong>${h.percentage}%</strong> <span class="muted">(${h.correct}/${h.total})</span></td>
                     <td><span class="${h.passed ? 'badge-pass' : 'badge-fail'}">${h.passed ? 'PASS' : 'REVIEW'}</span></td>
                     <td class="mono">${formatDurationHuman(h.timeUsedSeconds)}</td>
-                    <td><button class="btn btn-ghost btn-xs" data-view-report="${h.id}">Report</button></td>
+                    <td><button class="btn btn-ghost btn-xs" data-view-report="${escapeHtml(h.id)}">Report</button></td>
                   </tr>
                 `).join('')}
               </tbody>
@@ -236,6 +241,7 @@ export function renderHistoryView(container) {
         mode: 'study',
         subjectIds: [selectedTopicSubject],
         topicFilter: topic,
+        selectionMode: 'adaptive',
         questionLimit: 25,
         timeMinutes: 0,
         title: topic,

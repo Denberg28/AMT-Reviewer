@@ -3,8 +3,9 @@ import { formatDurationHuman, formatSeconds } from '../timer.js';
 import { icon } from '../components/icons.js';
 import { isElectronDesktop } from '../storage.js';
 import { showToast } from '../components/toast.js';
+import { escapeHtml } from '../utils/escape.js';
 
-let activeReviewFilter = 'all'; // 'all' | 'incorrect' | 'correct' | 'flagged'
+let activeReviewFilter = 'missed-first'; // 'missed-first' | 'incorrect' | 'correct' | 'flagged'
 
 export function renderResultsView(container) {
   const result = store.lastResult;
@@ -14,18 +15,86 @@ export function renderResultsView(container) {
   }
 
   const letters = ['A', 'B', 'C', 'D', 'E', 'F'];
-  const missedIds = result.details.filter((d) => !d.isCorrect).map((d) => d.questionId);
+  const missedDetails = result.details.filter((d) => !d.isCorrect);
+  const correctDetails = result.details.filter((d) => d.isCorrect);
+  const missedIds = missedDetails.map((d) => d.questionId);
   const allIds = result.details.map((d) => d.questionId);
-
-  const filteredDetails = result.details.filter((d) => {
-    if (activeReviewFilter === 'incorrect') return !d.isCorrect;
-    if (activeReviewFilter === 'correct') return d.isCorrect;
-    if (activeReviewFilter === 'flagged') return store.isFlagged(d.questionId);
-    return true;
-  });
 
   const avgSec = result.total > 0 ? Math.round(result.timeUsedSeconds / result.total) : 0;
   const dateFormatted = new Date(result.completedAt).toLocaleString();
+
+  const renderReviewCard = (d, displayNum) => `
+    <article class="review-item ${d.isCorrect ? 'rev-pass' : 'rev-fail'}">
+      <div class="review-item-head">
+        <div class="q-tags">
+          <span class="q-id-badge">${escapeHtml(d.questionId)}</span>
+          <span class="q-topic-badge">${escapeHtml(d.topic)}</span>
+          ${d.hintUsed ? `<span class="q-hint-badge">Hint Used</span>` : ''}
+          ${d.retried ? `<span class="q-retry-badge">Retried</span>` : ''}
+        </div>
+        <span class="rev-status ${d.isCorrect ? 'text-pass' : 'text-fail'}">
+          ${d.isCorrect ? `${icon('check')} Correct` : d.selectedIndex === null ? 'Unanswered' : `${icon('x')} Incorrect`}
+        </span>
+      </div>
+
+      <p class="review-question">${displayNum}. ${escapeHtml(d.question)}</p>
+
+      <div class="review-choices">
+        ${d.choices.map((ch, ci) => {
+          const isRight = ci === d.correctIndex;
+          const isPicked = ci === d.selectedIndex;
+          let cls = '';
+          if (isRight) cls = 'rev-ch-correct';
+          else if (isPicked) cls = 'rev-ch-wrong';
+          return `
+            <div class="rev-choice ${cls}">
+              <strong>${letters[ci]}.</strong> ${escapeHtml(ch)}
+              ${isRight ? '<span class="rev-tag tag-right">Correct Answer</span>' : ''}
+              ${isPicked && !isRight ? '<span class="rev-tag tag-yours">Your Answer</span>' : ''}
+            </div>
+          `;
+        }).join('')}
+      </div>
+
+      ${(d.explanation || d.reference) ? `
+        <div class="review-explanation">
+          ${d.explanation ? `<div><strong>Explanation:</strong> ${escapeHtml(d.explanation)}</div>` : ''}
+          ${d.reference ? `<div class="exp-ref">Ref: ${escapeHtml(d.reference)}</div>` : ''}
+        </div>
+      ` : ''}
+    </article>
+  `;
+
+  let reviewHtml = '';
+  if (activeReviewFilter === 'missed-first') {
+    reviewHtml = `
+      ${missedDetails.length > 0 ? `
+        <div class="review-group-heading">Missed Answers (${missedDetails.length}) — Focus Here First</div>
+        ${missedDetails.map((d, i) => renderReviewCard(d, i + 1)).join('')}
+      ` : `<div class="empty-state">Zero missed answers — perfect session!</div>`}
+
+      ${correctDetails.length > 0 ? `
+        <details class="correct-collapse" ${missedDetails.length === 0 ? 'open' : ''}>
+          <summary class="correct-collapse-summary">
+            Show Correct Answers (${correctDetails.length})
+          </summary>
+          <div class="review-list" style="margin-top:12px;">
+            ${correctDetails.map((d, i) => renderReviewCard(d, i + 1)).join('')}
+          </div>
+        </details>
+      ` : ''}
+    `;
+  } else {
+    const list = result.details.filter((d) => {
+      if (activeReviewFilter === 'incorrect') return !d.isCorrect;
+      if (activeReviewFilter === 'correct') return d.isCorrect;
+      if (activeReviewFilter === 'flagged') return store.isFlagged(d.questionId);
+      return true;
+    });
+    reviewHtml = list.length === 0
+      ? `<div class="empty-state">No questions match this filter.</div>`
+      : list.map((d, i) => renderReviewCard(d, i + 1)).join('');
+  }
 
   container.innerHTML = `
     <div class="view-page results-page">
@@ -39,8 +108,8 @@ export function renderResultsView(container) {
             <span class="result-mode-tag">${result.mode === 'exam' ? 'PRACTICE EXAM' : 'STUDY SESSION'}</span>
             ${result.reason === 'timeout' ? `<span class="result-mode-tag tag-warn">TIME EXPIRED</span>` : ''}
           </div>
-          <h1 class="result-title">${result.title}</h1>
-          <p class="result-meta">Completed ${dateFormatted} &bull; Passing threshold: ${result.passingScore}%</p>
+          <h1 class="result-title">${escapeHtml(result.title)}</h1>
+          <p class="result-meta">Completed ${escapeHtml(dateFormatted)} &bull; Passing threshold: ${result.passingScore}%</p>
 
           <div class="result-actions no-print">
             ${missedIds.length > 0 ? `
@@ -55,7 +124,7 @@ export function renderResultsView(container) {
               ${icon('print')} Print Report
             </button>
             <button class="btn btn-outline-light" id="btn-back-subjects">
-              Back to Subjects
+              Back to Study Hub
             </button>
           </div>
         </div>
@@ -95,14 +164,14 @@ export function renderResultsView(container) {
       <!-- Per-Subject Performance Breakdown -->
       <section class="panel-card">
         <div class="panel-head">
-          <h2>Subject Performance Breakdown</h2>
+          <h2>Subject Breakdown</h2>
           <span class="muted">Passing target: ${result.passingScore}%</span>
         </div>
         <div class="breakdown-list">
           ${result.subjectBreakdown.map((b) => `
             <div class="breakdown-row">
               <div class="breakdown-label">
-                <strong>${b.subjectName}</strong>
+                <strong>${escapeHtml(b.subjectName)}</strong>
                 <span>${b.correct}/${b.total} (${b.percentage}%)</span>
               </div>
               <div class="progress-track">
@@ -113,12 +182,12 @@ export function renderResultsView(container) {
         </div>
       </section>
 
-      <!-- Detailed Question Review -->
+      <!-- Detailed Question Review (Missed First by Default — AE Reviewer pattern) -->
       <section class="panel-card">
         <div class="panel-head">
-          <h2>Question-by-Question Review</h2>
+          <h2>Session Review</h2>
           <div class="filter-tabs no-print">
-            <button class="tab-btn ${activeReviewFilter === 'all' ? 'active' : ''}" data-rev-filter="all">All (${result.details.length})</button>
+            <button class="tab-btn ${activeReviewFilter === 'missed-first' ? 'active' : ''}" data-rev-filter="missed-first">Missed First</button>
             <button class="tab-btn ${activeReviewFilter === 'incorrect' ? 'active' : ''}" data-rev-filter="incorrect">Incorrect (${missedIds.length})</button>
             <button class="tab-btn ${activeReviewFilter === 'correct' ? 'active' : ''}" data-rev-filter="correct">Correct (${result.correct})</button>
             <button class="tab-btn ${activeReviewFilter === 'flagged' ? 'active' : ''}" data-rev-filter="flagged">Flagged</button>
@@ -126,49 +195,7 @@ export function renderResultsView(container) {
         </div>
 
         <div class="review-list">
-          ${filteredDetails.length === 0 ? `
-            <div class="empty-state">No questions match this filter.</div>
-          ` : filteredDetails.map((d, idx) => `
-            <article class="review-item ${d.isCorrect ? 'rev-pass' : 'rev-fail'}">
-              <div class="review-item-head">
-                <div class="q-tags">
-                  <span class="q-id-badge">${d.questionId}</span>
-                  <span class="q-topic-badge">${d.topic}</span>
-                  ${d.hintUsed ? `<span class="q-hint-badge">Hint Used</span>` : ''}
-                  ${d.retried ? `<span class="q-retry-badge">Retried</span>` : ''}
-                </div>
-                <span class="rev-status ${d.isCorrect ? 'text-pass' : 'text-fail'}">
-                  ${d.isCorrect ? `${icon('check')} Correct` : d.selectedIndex === null ? 'Unanswered' : `${icon('x')} Incorrect`}
-                </span>
-              </div>
-
-              <p class="review-question">${idx + 1}. ${d.question}</p>
-
-              <div class="review-choices">
-                ${d.choices.map((ch, ci) => {
-                  const isRight = ci === d.correctIndex;
-                  const isPicked = ci === d.selectedIndex;
-                  let cls = '';
-                  if (isRight) cls = 'rev-ch-correct';
-                  else if (isPicked) cls = 'rev-ch-wrong';
-                  return `
-                    <div class="rev-choice ${cls}">
-                      <strong>${letters[ci]}.</strong> ${ch}
-                      ${isRight ? '<span class="rev-tag tag-right">Correct Answer</span>' : ''}
-                      ${isPicked && !isRight ? '<span class="rev-tag tag-yours">Your Answer</span>' : ''}
-                    </div>
-                  `;
-                }).join('')}
-              </div>
-
-              ${(d.explanation || d.reference) ? `
-                <div class="review-explanation">
-                  ${d.explanation ? `<div><strong>Explanation:</strong> ${d.explanation}</div>` : ''}
-                  ${d.reference ? `<div class="exp-ref">Ref: ${d.reference}</div>` : ''}
-                </div>
-              ` : ''}
-            </article>
-          `).join('')}
+          ${reviewHtml}
         </div>
       </section>
     </div>
@@ -179,7 +206,7 @@ export function renderResultsView(container) {
       mode: 'study',
       subjectIds: result.subjectIds,
       questionIds: missedIds,
-      timeMinutes: Math.max(5, missedIds.length * 2),
+      timeMinutes: 0,
       title: `Retry Missed — ${result.title}`,
     });
     if (!res.ok) showToast(res.error, 'warning');
@@ -197,11 +224,8 @@ export function renderResultsView(container) {
   });
 
   container.querySelector('#btn-print-report')?.addEventListener('click', () => {
-    if (isElectronDesktop()) {
-      window.electronAPI.printReport();
-    } else {
-      window.print();
-    }
+    if (isElectronDesktop()) window.electronAPI.printReport();
+    else window.print();
   });
 
   container.querySelector('#btn-back-subjects')?.addEventListener('click', () => {

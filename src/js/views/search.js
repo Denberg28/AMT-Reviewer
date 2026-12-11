@@ -2,6 +2,7 @@ import { SUBJECTS, getSubjectById } from '../../data/subjects.js';
 import { store } from '../state.js';
 import { icon } from '../components/icons.js';
 import { showToast } from '../components/toast.js';
+import { escapeHtml } from '../utils/escape.js';
 
 let searchQuery = '';
 let searchSubject = 'all';
@@ -44,7 +45,7 @@ export function renderSearchView(container) {
     <div class="view-page search-page">
       <div class="page-header">
         <div>
-          <h1 class="page-title">Prepware Question Search</h1>
+          <h1 class="page-title">Question Search</h1>
           <p class="page-subtitle">Search across questions, answers, explanations, topics, references, and personal notes.</p>
         </div>
         <button class="btn btn-gold" id="btn-study-search-results" ${matches.length === 0 ? 'disabled' : ''}>
@@ -61,14 +62,14 @@ export function renderSearchView(container) {
               id="search-keyword-input"
               class="form-input search-input"
               placeholder="Search keyword, topic, or ID (e.g., magneto, turbine, propeller, carburetor, oil)..."
-              value="${searchQuery.replace(/"/g, '&quot;')}"
+              value="${escapeHtml(searchQuery)}"
             />
           </div>
           <select id="search-subject-select" class="form-select">
             <option value="all">All Subjects (${all.length})</option>
             ${SUBJECTS.map((s) => {
               const cnt = store.getQuestionsBySubject(s.id).length;
-              return `<option value="${s.id}" ${searchSubject === s.id ? 'selected' : ''}>${s.name} (${cnt})</option>`;
+              return `<option value="${s.id}" ${searchSubject === s.id ? 'selected' : ''}>${escapeHtml(s.name)} (${cnt})</option>`;
             }).join('')}
           </select>
           <select id="search-tag-select" class="form-select">
@@ -104,20 +105,20 @@ export function renderSearchView(container) {
             <details class="search-item-card">
               <summary class="search-item-summary">
                 <div class="search-item-meta">
-                  <span class="q-id-badge">${q.id}</span>
-                  <span class="q-topic-badge">${sub ? sub.shortName : q.subjectId}</span>
-                  <span class="muted">${q.topic}</span>
+                  <span class="q-id-badge">${escapeHtml(q.id)}</span>
+                  <span class="q-topic-badge">${escapeHtml(sub ? sub.shortName : q.subjectId)}</span>
+                  <span class="muted">${escapeHtml(q.topic)}</span>
                   ${flagged ? `<span class="q-hint-badge">Flagged</span>` : ''}
                 </div>
-                <div class="search-item-q">${q.question}</div>
+                <div class="search-item-q">${escapeHtml(q.question)}</div>
               </summary>
               <div class="search-item-body">
                 <div class="search-correct-ans">
-                  <strong>Answer (${letters[q.correctIndex]}):</strong> ${q.choices[q.correctIndex]}
+                  <strong>Answer (${letters[q.correctIndex]}):</strong> ${escapeHtml(q.choices[q.correctIndex])}
                 </div>
-                ${q.explanation ? `<p class="search-exp">${q.explanation}</p>` : ''}
-                ${q.reference ? `<div class="exp-ref">Reference: ${q.reference}</div>` : ''}
-                ${note ? `<div class="search-note"><strong>Your Note:</strong> ${note}</div>` : ''}
+                ${q.explanation ? `<p class="search-exp">${escapeHtml(q.explanation)}</p>` : ''}
+                ${q.reference ? `<div class="exp-ref">Reference: ${escapeHtml(q.reference)}</div>` : ''}
+                ${note ? `<div class="search-note"><strong>Your Note:</strong> ${escapeHtml(note)}</div>` : ''}
               </div>
             </details>
           `;

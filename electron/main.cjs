@@ -3,6 +3,8 @@ const path = require('path');
 const fs = require('fs');
 
 const isDev = Boolean(process.env.VITE_DEV_SERVER_URL);
+const MAX_STORE_BYTES = 25 * 1024 * 1024; // 25 MB safety cap
+const MAX_IMPORT_BYTES = 25 * 1024 * 1024;
 
 function getStorePath() {
   const userDataDir = app.getPath('userData');
@@ -23,9 +25,19 @@ function readLocalStore() {
 
 function writeLocalStore(data) {
   try {
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      return { ok: false, error: 'Invalid store payload.' };
+    }
+    const serialized = JSON.stringify(data, null, 2);
+    if (Buffer.byteLength(serialized, 'utf-8') > MAX_STORE_BYTES) {
+      return { ok: false, error: 'Store payload exceeds maximum allowed size.' };
+    }
     const filePath = getStorePath();
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf-8');
+    // Atomic write via temp file + rename to prevent corruption on unexpected power loss
+    const tmpPath = `${filePath}.tmp`;
+    fs.writeFileSync(tmpPath, serialized, 'utf-8');
+    fs.renameSync(tmpPath, filePath);
     return { ok: true, path: filePath };
   } catch (err) {
     console.error('Failed to write local store:', err);
@@ -43,7 +55,7 @@ function createWindow() {
     height: 860,
     minWidth: 1024,
     minHeight: 700,
-    title: 'AMT Reviewer — Windows Prepware Edition',
+    title: 'AMT Reviewer',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     frame: false,
     titleBarStyle: 'hidden',
@@ -52,8 +64,19 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
     },
+  });
+
+  // Security: deny unexpected popups and block navigation to external URLs
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mainWindow.webContents.on('will-navigate', (event, targetUrl) => {
+    const allowedOrigin = isDev ? process.env.VITE_DEV_SERVER_URL : 'file://';
+    if (!targetUrl.startsWith(allowedOrigin)) {
+      event.preventDefault();
+    }
   });
 
   if (isDev) {
@@ -75,7 +98,7 @@ function createWindow() {
   });
 }
 
-// Window Controls IPC (Windows Custom Titlebar)
+// Window Controls IPC
 ipcMain.handle('window:minimize', () => {
   mainWindow?.minimize();
 });
@@ -111,22 +134,29 @@ ipcMain.handle('app:print', () => {
 });
 
 // Native File Dialogs for Excel (.xlsx/.xls), CSV, and JSON Import/Export
-ipcMain.handle('dialog:exportFile', async (_event, { defaultName, content, encoding = 'utf8', filters }) => {
+ipcMain.handle('dialog:exportFile', async (_event, opts = {}) => {
   if (!mainWindow) return { canceled: true };
+  const encoding = opts.encoding === 'base64' ? 'base64' : 'utf8';
+  const defaultName = typeof opts.defaultName === 'string'
+    ? path.basename(opts.defaultName)
+    : 'amt-export.xlsx';
+
   const result = await dialog.showSaveDialog(mainWindow, {
     title: 'Export File',
-    defaultPath: defaultName || 'amt-questions.xlsx',
-    filters: filters || [
+    defaultPath: defaultName,
+    filters: Array.isArray(opts.filters) ? opts.filters : [
       { name: 'Excel Workbook (*.xlsx)', extensions: ['xlsx'] },
       { name: 'JSON Files (*.json)', extensions: ['json'] },
       { name: 'CSV Files (*.csv)', extensions: ['csv'] },
     ],
   });
   if (result.canceled || !result.filePath) return { canceled: true };
+  if (typeof opts.content !== 'string') return { canceled: true };
+
   if (encoding === 'base64') {
-    fs.writeFileSync(result.filePath, Buffer.from(content, 'base64'));
+    fs.writeFileSync(result.filePath, Buffer.from(opts.content, 'base64'));
   } else {
-    fs.writeFileSync(result.filePath, content, 'utf-8');
+    fs.writeFileSync(result.filePath, opts.content, 'utf-8');
   }
   return { canceled: false, filePath: result.filePath };
 });
@@ -134,10 +164,10 @@ ipcMain.handle('dialog:exportFile', async (_event, { defaultName, content, encod
 ipcMain.handle('dialog:importDataset', async () => {
   if (!mainWindow) return { canceled: true };
   const result = await dialog.showOpenDialog(mainWindow, {
-    title: 'Import Question Dataset (Excel, CSV, or JSON)',
+    title: 'Import Dataset or Backup (Excel, CSV, or JSON)',
     properties: ['openFile'],
     filters: [
-      { name: 'Supported Datasets (*.xlsx, *.xls, *.csv, *.json)', extensions: ['xlsx', 'xls', 'csv', 'json'] },
+      { name: 'Supported Files (*.xlsx, *.xls, *.csv, *.json)', extensions: ['xlsx', 'xls', 'csv', 'json'] },
       { name: 'Excel Spreadsheets (*.xlsx, *.xls)', extensions: ['xlsx', 'xls'] },
       { name: 'CSV Files (*.csv)', extensions: ['csv'] },
       { name: 'JSON Files (*.json)', extensions: ['json'] },
@@ -145,6 +175,10 @@ ipcMain.handle('dialog:importDataset', async () => {
   });
   if (result.canceled || !result.filePaths?.length) return { canceled: true };
   const filePath = result.filePaths[0];
+  const stat = fs.statSync(filePath);
+  if (stat.size > MAX_IMPORT_BYTES) {
+    return { canceled: true, error: 'Selected file exceeds the 25 MB limit.' };
+  }
   const buf = fs.readFileSync(filePath);
   return {
     canceled: false,
@@ -154,29 +188,33 @@ ipcMain.handle('dialog:importDataset', async () => {
   };
 });
 
-// Backward-compatible JSON helpers
-ipcMain.handle('dialog:exportJson', async (_event, { defaultName, content }) => {
-  if (!mainWindow) return { canceled: true };
+ipcMain.handle('dialog:exportJson', async (_event, opts = {}) => {
+  if (!mainWindow || typeof opts.content !== 'string') return { canceled: true };
   const result = await dialog.showSaveDialog(mainWindow, {
-    title: 'Export Question Bank (JSON)',
-    defaultPath: defaultName || 'amt-question-bank.json',
+    title: 'Export JSON',
+    defaultPath: typeof opts.defaultName === 'string' ? path.basename(opts.defaultName) : 'amt-export.json',
     filters: [{ name: 'JSON Files', extensions: ['json'] }],
   });
   if (result.canceled || !result.filePath) return { canceled: true };
-  fs.writeFileSync(result.filePath, content, 'utf-8');
+  fs.writeFileSync(result.filePath, opts.content, 'utf-8');
   return { canceled: false, filePath: result.filePath };
 });
 
 ipcMain.handle('dialog:importJson', async () => {
   if (!mainWindow) return { canceled: true };
   const result = await dialog.showOpenDialog(mainWindow, {
-    title: 'Import Question Bank (JSON)',
+    title: 'Import JSON',
     properties: ['openFile'],
     filters: [{ name: 'JSON Files', extensions: ['json'] }],
   });
   if (result.canceled || !result.filePaths?.length) return { canceled: true };
-  const content = fs.readFileSync(result.filePaths[0], 'utf-8');
-  return { canceled: false, filePath: result.filePaths[0], content };
+  const filePath = result.filePaths[0];
+  const stat = fs.statSync(filePath);
+  if (stat.size > MAX_IMPORT_BYTES) {
+    return { canceled: true, error: 'Selected file exceeds the 25 MB limit.' };
+  }
+  const content = fs.readFileSync(filePath, 'utf-8');
+  return { canceled: false, filePath, content };
 });
 
 app.whenReady().then(() => {

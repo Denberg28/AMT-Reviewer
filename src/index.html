@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' ws://localhost:5173 http://localhost:5173; object-src 'none'; base-uri 'none'; frame-src 'none'" />
   <meta name="description" content="AMT Reviewer — Minimalist Windows licensure exam reviewer with spaced repetition and AE Prepware features." />
   <title>AMT Reviewer</title>
   <link rel="icon" type="image/png" href="./assets/icon.png" />
@@ -72,6 +73,10 @@
           <button class="nav-item" data-view="preferences" id="nav-preferences">
             <span class="nav-icon" data-icon="settings"></span>
             <span class="nav-label">Settings</span>
+          </button>
+          <button class="nav-item" data-view="about" id="nav-about">
+            <span class="nav-icon" data-icon="info"></span>
+            <span class="nav-label">About</span>
           </button>
         </nav>
 

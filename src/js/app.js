@@ -10,6 +10,7 @@ import { renderHistoryView } from './views/history.js';
 import { renderSearchView } from './views/search.js';
 import { renderBankManagerView } from './views/bankManager.js';
 import { renderPreferencesView } from './views/preferences.js';
+import { renderAboutView } from './views/about.js';
 
 function hydrateStaticIcons() {
   document.querySelectorAll('[data-icon]').forEach((el) => {
@@ -80,6 +81,8 @@ function updateSidebarShell() {
       ctxEl.textContent = 'Search';
     } else if (store.currentView === 'preferences') {
       ctxEl.textContent = 'Settings';
+    } else if (store.currentView === 'about') {
+      ctxEl.textContent = 'About AMT Reviewer';
     } else {
       ctxEl.textContent = 'Study Hub';
     }
@@ -110,6 +113,9 @@ function renderCurrentView() {
       break;
     case 'preferences':
       renderPreferencesView(main);
+      break;
+    case 'about':
+      renderAboutView(main);
       break;
     case 'home':
     default:

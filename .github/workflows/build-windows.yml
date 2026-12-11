@@ -44,17 +44,16 @@ jobs:
             release/*.exe
           body: |
             ## AMT Reviewer ${{ github.ref_name }} — Windows Edition
+            **Developed by James Harvey A. Roselada, A&P**
 
-            Minimalist Aircraft Maintenance Technician licensure exam reviewer for Windows 10/11 patterned after AE Prepware, styled in White, Navy Blue, and Golden Yellow with built-in Spaced Repetition memory retention.
+            Minimalist Aircraft Maintenance Technician licensure exam reviewer for Windows 10/11 adapted from AE Prepware principles (**Commitment · Competence · Readiness**), styled in White, Navy Blue, and Golden Yellow.
 
             ### Downloads
             - **Setup Installer (`*-Setup.exe`)** — Standard Windows x64 installer with Desktop & Start Menu shortcuts
             - **Portable (`*-Portable.exe`)** — Standalone Windows x64 executable (no installation required)
 
-            ### What's Included
-            - **Powerplant Question Bank**: **901 verified questions** parsed from `database/POWERPLANT REVIEWER-.2.pdf` across 12 topics (bold answers automatically keyed).
-            - **Clean Blank Questionnaires**: Air Law & Airworthiness, Natural Science & Aircraft General Knowledge, Aircraft Engineering, Aircraft Maintenance, Human Performance, and Airframe start blank and ready for dataset uploads (subject code prefixes removed).
-            - **Compatible Excel Template & Import/Export**: Download `AMT-Reviewer-Template.xlsx` inside the app (or from `database/`), import `.xlsx`/`.xls`/`.csv`/`.json` (Append or Replace), and export per-subject or full banks to Excel/JSON.
-            - **Memory Retention Workflow**: Leitner 4-box Spaced Repetition (`New` / `Weak` / `Learning` / `Mastered`), Smart Recall sessions, automatic missed-question re-queueing in Study Mode, confidence scheduling (`Again / Hard / Good / Easy`), topic-level retention breakdown, and daily study streak.
-            - **Minimalist Focus UI**: Distraction-free centered reading canvas with collapsible Question Grid, `Hint (-1 Wrong)`, `Retry`, live score updates, countdown timer, notes, flagging, and built-in AMT Calculator.
+            ### Highlights in ${{ github.ref_name }}
+            - **AE Reviewer Features Adapted**: Save & Resume unfinished sessions, **Commitment · Competence · Readiness** monitoring, Adaptive selection mode, Missed-First session review with expandable Correct answers, Progress Backup & Restore (`.json`), and dedicated **About** page crediting **James Harvey A. Roselada, A&P**.
+            - **Security Hardening**: Strict Content-Security-Policy (no `eval` / `Function`), zero-eval arithmetic calculator parser, XSS HTML escaping across all views & imported datasets, Electron renderer `sandbox: true`, blocked external navigations/popups, 25 MB IPC file caps, and atomic local saves.
+            - **901 Powerplant PDF Bank + Excel Template & I/O**: 901 verified Powerplant questions across 12 topics, 6 blank subjects ready for future Excel/JSON uploads, compatible `AMT-Reviewer-Template.xlsx`, and built-in Leitner Spaced Repetition.
           make_latest: true

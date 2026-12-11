@@ -3,6 +3,7 @@ import { store } from '../state.js';
 import { icon } from '../components/icons.js';
 import { isElectronDesktop } from '../storage.js';
 import { showToast } from '../components/toast.js';
+import { escapeHtml } from '../utils/escape.js';
 import {
   base64ToUint8Array,
   downloadExcelTemplate,
@@ -60,7 +61,7 @@ export function renderBankManagerView(container) {
               <span class="muted">Supports .xlsx, .xls, .csv, .json</span>
             </div>
             <p class="io-desc">
-              Rows with a <code>Subject</code> column route automatically to their matching subject. Blank Subject cells import into <strong>${sub ? sub.name : 'selected subject'}</strong>.
+              Rows with a <code>Subject</code> column route automatically to their matching subject. Blank Subject cells import into <strong>${escapeHtml(sub ? sub.name : 'selected subject')}</strong>.
             </p>
             <div class="io-controls">
               <button class="btn btn-navy btn-sm" id="btn-import-dataset">
@@ -85,11 +86,11 @@ export function renderBankManagerView(container) {
               <span class="muted">Compatible with the Excel upload template</span>
             </div>
             <p class="io-desc">
-              Export <strong>${sub ? sub.shortName : ''}</strong> (${subjectQuestions.length} items) or the entire database (${all.length} items) for editing in Microsoft Excel or backup.
+              Export <strong>${escapeHtml(sub ? sub.shortName : '')}</strong> (${subjectQuestions.length} items) or the entire database (${all.length} items) for editing in Microsoft Excel or backup.
             </p>
             <div class="io-controls">
               <button class="btn btn-ghost btn-sm" id="btn-export-sub-xlsx" ${subjectQuestions.length === 0 ? 'disabled' : ''}>
-                ${icon('download')} Export ${sub?.shortName} (.xlsx)
+                ${icon('download')} Export ${escapeHtml(sub?.shortName)} (.xlsx)
               </button>
               <button class="btn btn-ghost btn-sm" id="btn-export-all-xlsx" ${all.length === 0 ? 'disabled' : ''}>
                 ${icon('download')} Export All (.xlsx)
@@ -102,7 +103,7 @@ export function renderBankManagerView(container) {
         </div>
       </section>
 
-      <!-- Subject Tabs (No AMT-C1/R1 prefixes) -->
+      <!-- Subject Tabs -->
       <section class="bank-subject-tabs">
         ${SUBJECTS.map((s) => {
           const count = store.getQuestionsBySubject(s.id).length;
@@ -112,7 +113,7 @@ export function renderBankManagerView(container) {
               class="bank-sub-tab ${s.id === selectedSubject ? 'active' : ''}"
               data-bank-sub="${s.id}"
             >
-              <strong>${s.shortName}</strong>
+              <strong>${escapeHtml(s.shortName)}</strong>
               <span class="bank-sub-count">${count} ${count === 1 ? 'item' : 'items'}</span>
             </button>
           `;
@@ -123,7 +124,7 @@ export function renderBankManagerView(container) {
         <!-- Add Single Question Form -->
         <section class="panel-card">
           <div class="panel-head">
-            <h2>Add Question to ${sub ? sub.name : ''}</h2>
+            <h2>Add Question to ${escapeHtml(sub ? sub.name : '')}</h2>
             <span class="muted">Official exam: ${sub?.officialItemCount} items</span>
           </div>
 
@@ -171,7 +172,7 @@ export function renderBankManagerView(container) {
             </div>
 
             <button type="submit" class="btn btn-gold">
-              ${icon('plus')} Add to ${sub?.shortName} Bank
+              ${icon('plus')} Add to ${escapeHtml(sub?.shortName)} Bank
             </button>
           </form>
         </section>
@@ -180,7 +181,7 @@ export function renderBankManagerView(container) {
         <section class="panel-card">
           <div class="panel-head">
             <div>
-              <h2>${sub?.name} (${subjectQuestions.length} loaded)</h2>
+              <h2>${escapeHtml(sub?.name)} (${subjectQuestions.length} loaded)</h2>
             </div>
             <div class="header-btn-group">
               ${subjectQuestions.length > 0 ? `
@@ -199,7 +200,7 @@ export function renderBankManagerView(container) {
                 id="bank-filter-input"
                 class="form-input"
                 placeholder="Filter ${subjectQuestions.length} questions by keyword, topic, or ID..."
-                value="${bankSearch.replace(/"/g, '&quot;')}"
+                value="${escapeHtml(bankSearch)}"
               />
               ${totalPages > 1 ? `
                 <div class="pager-controls">
@@ -222,14 +223,14 @@ export function renderBankManagerView(container) {
               <div class="bank-q-row">
                 <div class="bank-q-main">
                   <div class="q-tags">
-                    <span class="q-id-badge">${q.id}</span>
-                    <span class="q-topic-badge">${q.topic}</span>
+                    <span class="q-id-badge">${escapeHtml(q.id)}</span>
+                    <span class="q-topic-badge">${escapeHtml(q.topic)}</span>
                     ${q.isCustom ? '<span class="q-hint-badge">Imported / Custom</span>' : ''}
                   </div>
-                  <p class="bank-q-text">${pageStart + idx + 1}. ${q.question}</p>
-                  <div class="bank-q-ans">Correct: <strong>${letters[q.correctIndex] || 'A'}.</strong> ${q.choices[q.correctIndex]}</div>
+                  <p class="bank-q-text">${pageStart + idx + 1}. ${escapeHtml(q.question)}</p>
+                  <div class="bank-q-ans">Correct: <strong>${letters[q.correctIndex] || 'A'}.</strong> ${escapeHtml(q.choices[q.correctIndex])}</div>
                 </div>
-                <button class="icon-btn danger" data-del-q="${q.id}" title="Delete question" aria-label="Delete ${q.id}">
+                <button class="icon-btn danger" data-del-q="${escapeHtml(q.id)}" title="Delete question" aria-label="Delete ${escapeHtml(q.id)}">
                   ${icon('trash')}
                 </button>
               </div>

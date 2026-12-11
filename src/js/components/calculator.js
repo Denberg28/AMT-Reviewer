@@ -1,5 +1,99 @@
 import { icon } from './icons.js';
 
+/**
+ * Zero-eval recursive-descent arithmetic parser supporting +, -, *, /,
+ * unary +/-, decimals, and nested parentheses. CSP-safe (no eval / Function).
+ */
+function safeEvaluateExpression(input) {
+  const tokens = [];
+  let i = 0;
+  const s = String(input || '');
+
+  while (i < s.length) {
+    const ch = s[i];
+    if (/\s/.test(ch)) {
+      i += 1;
+      continue;
+    }
+    if (/[0-9.]/.test(ch)) {
+      let numStr = '';
+      let dotCount = 0;
+      while (i < s.length && /[0-9.]/.test(s[i])) {
+        if (s[i] === '.') dotCount += 1;
+        if (dotCount > 1) return NaN;
+        numStr += s[i];
+        i += 1;
+      }
+      if (numStr === '.') return NaN;
+      tokens.push({ type: 'num', value: Number(numStr) });
+      continue;
+    }
+    if ('+-*/()'.includes(ch)) {
+      tokens.push({ type: 'op', value: ch });
+      i += 1;
+      continue;
+    }
+    return NaN;
+  }
+
+  if (tokens.length === 0) return 0;
+
+  let pos = 0;
+  const peek = () => tokens[pos] || null;
+  const consume = () => tokens[pos++];
+
+  function parseExpression() {
+    let left = parseTerm();
+    while (peek() && peek().type === 'op' && (peek().value === '+' || peek().value === '-')) {
+      const op = consume().value;
+      const right = parseTerm();
+      left = op === '+' ? left + right : left - right;
+    }
+    return left;
+  }
+
+  function parseTerm() {
+    let left = parseUnary();
+    while (peek() && peek().type === 'op' && (peek().value === '*' || peek().value === '/')) {
+      const op = consume().value;
+      const right = parseUnary();
+      if (op === '/' && right === 0) return NaN;
+      left = op === '*' ? left * right : left / right;
+    }
+    return left;
+  }
+
+  function parseUnary() {
+    if (peek() && peek().type === 'op' && (peek().value === '+' || peek().value === '-')) {
+      const op = consume().value;
+      const val = parseUnary();
+      return op === '-' ? -val : val;
+    }
+    return parsePrimary();
+  }
+
+  function parsePrimary() {
+    const tok = peek();
+    if (!tok) return NaN;
+    if (tok.type === 'num') {
+      consume();
+      return tok.value;
+    }
+    if (tok.type === 'op' && tok.value === '(') {
+      consume();
+      const val = parseExpression();
+      if (!peek() || peek().type !== 'op' || peek().value !== ')') return NaN;
+      consume();
+      return val;
+    }
+    return NaN;
+  }
+
+  const out = parseExpression();
+  if (pos !== tokens.length || !Number.isFinite(out)) return NaN;
+  return out;
+}
+
 export function openCalculatorModal() {
   const modalRoot = document.getElementById('modal-root');
   if (!modalRoot) return;
@@ -15,7 +109,7 @@ export function openCalculatorModal() {
       <div class="modal-header">
         <div>
           <h2 class="modal-title">AMT Calculator &amp; Quick Formulas</h2>
-          <p class="modal-subtitle">Built-in desktop utility for Weight &amp; Balance, Torque, and Ohm's Law</p>
+          <p class="modal-subtitle">Offline desktop utility for Weight &amp; Balance, Torque, and Ohm's Law</p>
         </div>
         <button class="icon-btn" data-close-modal aria-label="Close calculator">${icon('x')}</button>
       </div>
@@ -94,16 +188,9 @@ export function openCalculatorModal() {
   };
 
   const evaluateSafe = (raw) => {
-    const cleaned = raw.replace(/[^0-9+\-*/().\s]/g, '');
-    if (!cleaned.trim()) return '0';
-    try {
-      // eslint-disable-next-line no-new-func
-      const val = Function(`"use strict"; return (${cleaned});`)();
-      if (typeof val !== 'number' || !Number.isFinite(val)) return 'Error';
-      return String(Math.round(val * 1000000) / 1000000);
-    } catch {
-      return 'Error';
-    }
+    const val = safeEvaluateExpression(raw);
+    if (!Number.isFinite(val)) return 'Error';
+    return String(Math.round(val * 1000000) / 1000000);
   };
 
   const handleKey = (key) => {
@@ -116,7 +203,7 @@ export function openCalculatorModal() {
     } else if (key === '=') {
       result = evaluateSafe(expr);
       if (result !== 'Error') expr = result;
-    } else {
+    } else if (expr.length < 64) {
       expr += key;
     }
     updateDisplay();

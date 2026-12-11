@@ -1,6 +1,9 @@
 import { store } from '../state.js';
 import { isElectronDesktop } from '../storage.js';
 import { showToast } from '../components/toast.js';
+import { icon } from '../components/icons.js';
+import { exportQuestionsToJson } from '../io/spreadsheet.js';
+import { escapeHtml } from '../utils/escape.js';
 
 export async function renderPreferencesView(container) {
   const prefs = store.data.preferences;
@@ -17,8 +20,8 @@ export async function renderPreferencesView(container) {
     <div class="view-page prefs-page">
       <div class="page-header">
         <div>
-          <h1 class="page-title">Prepware Preferences</h1>
-          <p class="page-subtitle">Customize study feedback, exam simulation rules, timer presets, and local Windows data.</p>
+          <h1 class="page-title">Settings</h1>
+          <p class="page-subtitle">Study rules, memory retention behavior, and offline progress backup &amp; restore.</p>
         </div>
       </div>
 
@@ -48,7 +51,7 @@ export async function renderPreferencesView(container) {
               </div>
               <select id="pref-timer" class="form-select pref-select">
                 <option value="official" ${prefs.defaultTimerPreset === 'official' ? 'selected' : ''}>Official Exam Time (60m / 90m)</option>
-                <option value="proportional" ${prefs.defaultTimerPreset === 'proportional' ? 'selected' : ''}>Proportional to Loaded Items</option>
+                <option value="proportional" ${prefs.defaultTimerPreset === 'proportional' ? 'selected' : ''}>Proportional to Item Count</option>
               </select>
             </div>
 
@@ -63,7 +66,7 @@ export async function renderPreferencesView(container) {
             <label class="pref-toggle-row">
               <div>
                 <strong>Allow Hint in Practice Exam Mode</strong>
-                <p>Enable the "Hint: Remove 1 Wrong" button during timed practice exams.</p>
+                <p>Enable the "Hint (-1 Wrong)" button during timed practice exams.</p>
               </div>
               <input type="checkbox" id="pref-hint-exam" ${prefs.allowHintInExam ? 'checked' : ''} />
             </label>
@@ -120,13 +123,24 @@ export async function renderPreferencesView(container) {
 
         <section class="panel-card">
           <div class="panel-head">
-            <h2>Windows Desktop Data &amp; Shortcuts</h2>
+            <h2>Backup, Recovery &amp; Shortcuts</h2>
+          </div>
+
+          <!-- Progress Backup & Restore (Adapted from AE Reviewer) -->
+          <div class="storage-info-box">
+            <span class="meta-k">Progress Backup &amp; Restore</span>
+            <p class="muted" style="margin:0;">Export your scores, spaced-repetition boxes, study streak, notes, and flags before reinstalling or switching PCs.</p>
+            <div class="io-controls" style="margin-top:6px;">
+              <button type="button" class="btn btn-navy btn-xs" id="btn-export-progress">${icon('download')} Export Progress Backup</button>
+              <button type="button" class="btn btn-ghost btn-xs" id="btn-import-progress">${icon('upload')} Restore Backup</button>
+              <input type="file" id="hidden-backup-input" accept=".json,application/json" style="display:none;" />
+            </div>
           </div>
 
           <div class="storage-info-box">
             <span class="meta-k">Local Data Storage Location</span>
-            <code class="storage-path">${storePath}</code>
-            <p class="muted">Scores, spaced-repetition schedules, notes, flags, and imported Excel banks are stored offline on your PC.</p>
+            <code class="storage-path">${escapeHtml(storePath)}</code>
+            <p class="muted" style="margin:0;">Stored offline with atomic saves. No external server required.</p>
           </div>
 
           <div class="shortcut-reference-card">
@@ -177,6 +191,46 @@ export async function renderPreferencesView(container) {
   bindCheck('pref-shuffle-q', 'shuffleQuestions');
   bindCheck('pref-shuffle-c', 'shuffleChoices');
   bindCheck('pref-sound', 'soundEffects');
+
+  // Export Progress Backup
+  container.querySelector('#btn-export-progress')?.addEventListener('click', async () => {
+    const backup = store.buildProgressBackup();
+    const dateTag = new Date().toISOString().slice(0, 10);
+    const ok = await exportQuestionsToJson(backup, `AMT-Progress-Backup-${dateTag}.json`);
+    if (ok) showToast('Progress backup exported.', 'success');
+  });
+
+  // Restore Progress Backup
+  const applyBackupText = (rawText) => {
+    try {
+      const parsed = JSON.parse(rawText);
+      const res = store.restoreProgressBackup(parsed);
+      if (res.ok) {
+        showToast(`Progress restored (${res.sessions} sessions, ${res.trackedItems} tracked items).`, 'success', 3500);
+      } else {
+        showToast(res.error || 'Invalid backup file.', 'warning');
+      }
+    } catch {
+      showToast('Could not parse backup JSON file.', 'warning');
+    }
+  };
+
+  container.querySelector('#btn-import-progress')?.addEventListener('click', async () => {
+    if (isElectronDesktop() && window.electronAPI.importJson) {
+      const res = await window.electronAPI.importJson();
+      if (!res.canceled && res.content) applyBackupText(res.content);
+    } else {
+      container.querySelector('#hidden-backup-input')?.click();
+    }
+  });
+
+  container.querySelector('#hidden-backup-input')?.addEventListener('change', (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => applyBackupText(String(reader.result || ''));
+    reader.readAsText(file);
+  });
 
   container.querySelector('#btn-reset-progress')?.addEventListener('click', () => {
     if (window.confirm('Are you sure you want to reset all scores, mastery stats, and exam history?')) {
