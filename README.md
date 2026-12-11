@@ -1,6 +1,7 @@
 # AMT Reviewer — Windows Prepware Edition
 
-**Developers:** James Harvey A. Roselada, A&P · Engr. Marlou T. Dy, MSc
+**Developers:** James Harvey A. Roselada, A&P · Engr. Marlou T. Dy, MSc  
+**Licensed for:** Aeronautical Academy of the Philippines (AAP), Inc. (see [LICENSE](LICENSE))
 
 A Windows desktop licensure exam reviewer for **Aircraft Maintenance Technicians (AMT)** patterned after **AE / ASA Prepware** features, styled in a crisp **White, Navy Blue, and Golden Yellow** aviation theme.
 

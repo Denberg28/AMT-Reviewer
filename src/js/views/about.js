@@ -2,7 +2,7 @@ import { SUBJECTS, SUBJECT_CATEGORIES } from '../../data/subjects.js';
 import { store } from '../state.js';
 import { icon } from '../components/icons.js';
 
-export const APP_VERSION = '1.2.1';
+export const APP_VERSION = '1.2.2';
 
 export function renderAboutView(container) {
   const overall = store.getOverallStats();
@@ -21,6 +21,7 @@ export function renderAboutView(container) {
           <div class="about-version-row">
             <h1 class="page-title">AMT Reviewer</h1>
             <span class="pill-gold">v${APP_VERSION} &middot; Windows</span>
+            <span class="pill-navy">Licensed to AAP, Inc.</span>
           </div>
           <p class="page-subtitle">
             Minimalist Aircraft Maintenance Technician licensure exam reviewer adapted from AE Prepware principles for offline Windows desktop study.
@@ -36,7 +37,34 @@ export function renderAboutView(container) {
         </div>
       </section>
 
-      <!-- Core Development Principle (Adapted from AE Reviewer) -->
+      <!-- Institutional License & Authorized Usage -->
+      <section class="panel-card license-panel">
+        <div class="panel-head">
+          <h2>License &amp; Authorized Institutional Usage</h2>
+          <span class="pill-gold">Educational License</span>
+        </div>
+        <div class="license-box">
+          <div class="license-org-row">
+            <span class="meta-k">Authorized Institution</span>
+            <strong class="license-org-name">Aeronautical Academy of the Philippines (AAP), Inc.</strong>
+          </div>
+          <p class="license-text">
+            This software and its accompanying review tools are licensed for the exclusive educational, academic, and
+            Aircraft Maintenance Technician (AMT) licensure review usage of enrolled students, faculty, and authorized
+            personnel of <strong>Aeronautical Academy of the Philippines (AAP), Inc.</strong>
+          </p>
+          <ul class="license-terms">
+            <li><strong>Permitted Use:</strong> Offline installation, classroom instruction, self-paced practice testing, and local progress backup on authorized Windows PCs for AAP, Inc. academic and board/licensure review programs.</li>
+            <li><strong>Restrictions:</strong> Commercial resale, unauthorized public redistribution of institutional question datasets, or removal of developer and institutional notices is prohibited without written authorization from the developers and Aeronautical Academy of the Philippines (AAP), Inc.</li>
+            <li><strong>Educational Disclaimer:</strong> Provided &ldquo;AS IS&rdquo; strictly as a licensure study aid. It does not replace official CAAP/PCAR regulations, manufacturer-approved maintenance manuals, or governing aviation authority directives, and makes no pass guarantee.</li>
+          </ul>
+          <div class="license-footer">
+            &copy; 2026 James Harvey A. Roselada, A&amp;P &amp; Engr. Marlou T. Dy, MSc &middot; Licensed for Aeronautical Academy of the Philippines (AAP), Inc.
+          </div>
+        </div>
+      </section>
+
+      <!-- Core Development Principle -->
       <section class="panel-card">
         <div class="panel-head">
           <h2>Core Principle: Commitment &middot; Competence &middot; Readiness</h2>
@@ -96,7 +124,7 @@ export function renderAboutView(container) {
       <!-- Privacy, Offline Storage & Security -->
       <section class="panel-card">
         <div class="panel-head">
-          <h2>Privacy, Security &amp; Notice</h2>
+          <h2>Privacy &amp; Security</h2>
         </div>
         <div class="about-security-list">
           <div class="sec-item">
@@ -111,13 +139,6 @@ export function renderAboutView(container) {
             <div>
               <strong>Hardened Desktop Runtime</strong>
               <p>Runs with Electron renderer sandboxing, strict Content-Security-Policy (no <code>eval</code>), XSS-escaped rendering for imported datasets, and atomic local file saves.</p>
-            </div>
-          </div>
-          <div class="sec-item">
-            ${icon('book')}
-            <div>
-              <strong>Independent Study Software</strong>
-              <p>AMT Reviewer is an independent educational study tool and is not officially affiliated with CAAP or FAA. Always verify regulatory updates against current PCAR, FAA handbooks, and manufacturer manuals.</p>
             </div>
           </div>
         </div>

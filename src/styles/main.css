@@ -3394,6 +3394,62 @@ body:not(.is-electron) .win-desktop-only {
   color: var(--text-secondary);
 }
 
+.license-panel {
+  border-top: 3px solid var(--gold-400);
+}
+
+.license-box {
+  background: var(--navy-50);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.license-org-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.license-org-name {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--navy-900);
+}
+
+.license-text {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-primary);
+  line-height: 1.55;
+}
+
+.license-terms {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.license-terms strong {
+  color: var(--navy-900);
+}
+
+.license-footer {
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
 /* ======================== RESPONSIVE & PRINT ======================== */
 
 @media (max-width: 1120px) {

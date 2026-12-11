@@ -1,9 +1,9 @@
 {
   "name": "amt-reviewer",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "AMT Prepware-style Licensure Exam Reviewer for Windows (Core & Rating Subjects)",
-  "author": "Denberg28",
-  "license": "MIT",
+  "author": "James Harvey A. Roselada, A&P & Engr. Marlou T. Dy, MSc",
+  "license": "SEE LICENSE IN LICENSE",
   "main": "electron/main.cjs",
   "scripts": {
     "dev": "vite --port 5173",
