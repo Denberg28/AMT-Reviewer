@@ -2,6 +2,10 @@ import { DEFAULT_QUESTIONS } from '../data/questions/index.js';
 import { SUBJECTS, getSubjectById } from '../data/subjects.js';
 import { loadPersistedData, savePersistedData } from './storage.js';
 import { SessionTimer } from './timer.js';
+import { sha256Hex, generateSalt, timingSafeEqualHex } from './utils/crypto.js';
+
+const DEFAULT_ADMIN_SALT = 'amt-reviewer-aap-2026';
+const DEFAULT_ADMIN_HASH = '1236739699536a25c16d1cd5f486c3000237776d873f0b247a6b428c489b24fd';
 
 export const DEFAULT_SYNC_HUB_URL =
   'https://raw.githubusercontent.com/Denberg28/AMT-Reviewer/main/database/bank-sync.json';
@@ -52,6 +56,11 @@ function todayDateKey() {
 function createEmptyStore() {
   return {
     syncedBank: null, // { bankVersion, updatedAt, syncedAt, sha256, sourceUrl, questions }
+    editedQuestionsById: {}, // Admin overrides for bundled/synced items keyed by question ID
+    adminAuth: {
+      salt: DEFAULT_ADMIN_SALT,
+      hash: DEFAULT_ADMIN_HASH,
+    },
     customQuestions: [],
     deletedDefaultIds: [],
     flaggedIds: [],
@@ -73,11 +82,12 @@ function shuffleArray(list) {
   return arr;
 }
 
-class AppStore {
+export class AppStore {
   constructor() {
     this.data = createEmptyStore();
     this.currentView = 'home';
     this.selectedBankSubject = 'powerplant';
+    this.isAdminUnlocked = false;
     this.activeSession = null;
     this.lastResult = null;
     this.timer = null;
@@ -91,6 +101,11 @@ class AppStore {
       this.data = {
         ...createEmptyStore(),
         ...loaded,
+        editedQuestionsById: loaded.editedQuestionsById || {},
+        adminAuth: {
+          salt: loaded.adminAuth?.salt || DEFAULT_ADMIN_SALT,
+          hash: loaded.adminAuth?.hash || DEFAULT_ADMIN_HASH,
+        },
         studyActivity: loaded.studyActivity || {},
         savedSession: loaded.savedSession || null,
         preferences: {
@@ -137,6 +152,49 @@ class AppStore {
     this.notify();
   }
 
+  // --- ADMIN ACCOUNT AUTHENTICATION (SESSION-ONLY) ---
+
+  async unlockAdmin(passcode) {
+    const entered = String(passcode || '');
+    if (!entered) {
+      return { ok: false, error: 'Enter the admin passcode.' };
+    }
+    const auth = this.data.adminAuth || { salt: DEFAULT_ADMIN_SALT, hash: DEFAULT_ADMIN_HASH };
+    const candidateHash = await sha256Hex(`${auth.salt}:${entered}`);
+    if (!timingSafeEqualHex(candidateHash, auth.hash)) {
+      return { ok: false, error: 'Invalid admin passcode.' };
+    }
+    this.isAdminUnlocked = true;
+    this.notify();
+    return { ok: true };
+  }
+
+  lockAdmin() {
+    if (!this.isAdminUnlocked) return;
+    this.isAdminUnlocked = false;
+    this.notify();
+  }
+
+  async changeAdminPasscode(currentPasscode, newPasscode) {
+    if (!this.isAdminUnlocked) {
+      return { ok: false, error: 'Unlock Admin Mode first.' };
+    }
+    const verify = await this.unlockAdmin(currentPasscode);
+    if (!verify.ok) {
+      return { ok: false, error: 'Current admin passcode is incorrect.' };
+    }
+    const cleaned = String(newPasscode || '').trim();
+    if (cleaned.length < 6) {
+      return { ok: false, error: 'New passcode must be at least 6 characters.' };
+    }
+    const salt = generateSalt(16);
+    const hash = await sha256Hex(`${salt}:${cleaned}`);
+    this.data.adminAuth = { salt, hash };
+    this.persist();
+    this.notify();
+    return { ok: true };
+  }
+
   getBaseQuestions() {
     if (
       this.data.syncedBank &&
@@ -150,7 +208,10 @@ class AppStore {
 
   getAllQuestions() {
     const deleted = new Set(this.data.deletedDefaultIds || []);
-    const base = this.getBaseQuestions().filter((q) => !deleted.has(q.id));
+    const edited = this.data.editedQuestionsById || {};
+    const base = this.getBaseQuestions()
+      .filter((q) => !deleted.has(q.id))
+      .map((q) => (edited[q.id] ? { ...q, ...edited[q.id], id: q.id, isEdited: true } : q));
     return [...base, ...(this.data.customQuestions || [])];
   }
 
@@ -235,12 +296,90 @@ class AppStore {
     return entry;
   }
 
+  /**
+   * Admin-only edit for any question (bundled, synced, or custom).
+   * Preserves question ID, student stats, notes, and flags while persisting entry text and correct answer.
+   */
+  updateQuestion(questionId, updates) {
+    if (!this.isAdminUnlocked) {
+      return { ok: false, error: 'Admin login required to edit questions.' };
+    }
+    const existing = this.getQuestionById(questionId);
+    if (!existing) {
+      return { ok: false, error: 'Question not found.' };
+    }
+
+    const questionText = String(updates.question ?? existing.question).trim();
+    if (!questionText) {
+      return { ok: false, error: 'Question text cannot be empty.' };
+    }
+
+    const rawChoices = Array.isArray(updates.choices) ? updates.choices : existing.choices;
+    const choices = rawChoices.map((c) => String(c ?? '').trim()).filter(Boolean);
+    if (choices.length < 2) {
+      return { ok: false, error: 'Provide at least 2 answer choices.' };
+    }
+
+    const correctIndex = Number(updates.correctIndex);
+    if (!Number.isInteger(correctIndex) || correctIndex < 0 || correctIndex >= choices.length) {
+      return { ok: false, error: 'Select a valid correct answer.' };
+    }
+
+    const subjectId =
+      updates.subjectId && getSubjectById(updates.subjectId)
+        ? updates.subjectId
+        : existing.subjectId;
+
+    const normalized = {
+      subjectId,
+      topic: String(updates.topic ?? existing.topic ?? 'General').trim() || 'General',
+      reference: String(updates.reference ?? existing.reference ?? '').trim(),
+      question: questionText,
+      choices,
+      correctIndex,
+      explanation: String(updates.explanation ?? existing.explanation ?? '').trim(),
+    };
+
+    const customIdx = this.data.customQuestions.findIndex((q) => q.id === questionId);
+    if (customIdx >= 0) {
+      this.data.customQuestions[customIdx] = {
+        ...this.data.customQuestions[customIdx],
+        ...normalized,
+        id: questionId,
+        isCustom: true,
+      };
+    } else {
+      if (!this.data.editedQuestionsById) this.data.editedQuestionsById = {};
+      this.data.editedQuestionsById[questionId] = normalized;
+    }
+
+    this.persist();
+    this.notify();
+    return { ok: true, question: this.getQuestionById(questionId) };
+  }
+
+  revertEditedQuestion(questionId) {
+    if (!this.isAdminUnlocked) {
+      return { ok: false, error: 'Admin login required.' };
+    }
+    if (this.data.editedQuestionsById && this.data.editedQuestionsById[questionId]) {
+      delete this.data.editedQuestionsById[questionId];
+      this.persist();
+      this.notify();
+      return { ok: true };
+    }
+    return { ok: false, error: 'No saved edit found for this item.' };
+  }
+
   deleteQuestion(questionId) {
     const customIdx = this.data.customQuestions.findIndex((q) => q.id === questionId);
     if (customIdx >= 0) {
       this.data.customQuestions.splice(customIdx, 1);
     } else if (!this.data.deletedDefaultIds.includes(questionId)) {
       this.data.deletedDefaultIds.push(questionId);
+    }
+    if (this.data.editedQuestionsById && this.data.editedQuestionsById[questionId]) {
+      delete this.data.editedQuestionsById[questionId];
     }
     this.persist();
     this.notify();
@@ -249,8 +388,13 @@ class AppStore {
   clearSubjectQuestions(subjectId) {
     this.data.customQuestions = this.data.customQuestions.filter((q) => q.subjectId !== subjectId);
     const deletedSet = new Set(this.data.deletedDefaultIds || []);
+    const edited = this.data.editedQuestionsById || {};
     for (const q of this.getBaseQuestions()) {
-      if (q.subjectId === subjectId) deletedSet.add(q.id);
+      const effectiveSub = edited[q.id]?.subjectId || q.subjectId;
+      if (effectiveSub === subjectId) {
+        deletedSet.add(q.id);
+        delete edited[q.id];
+      }
     }
     this.data.deletedDefaultIds = Array.from(deletedSet);
     this.persist();
@@ -278,8 +422,13 @@ class AppStore {
         (q) => !affectedSet.has(q.subjectId)
       );
       const deletedSet = new Set(this.data.deletedDefaultIds || []);
+      const edited = this.data.editedQuestionsById || {};
       for (const q of this.getBaseQuestions()) {
-        if (affectedSet.has(q.subjectId)) deletedSet.add(q.id);
+        const effectiveSub = edited[q.id]?.subjectId || q.subjectId;
+        if (affectedSet.has(effectiveSub)) {
+          deletedSet.add(q.id);
+          delete edited[q.id];
+        }
       }
       this.data.deletedDefaultIds = Array.from(deletedSet);
     }

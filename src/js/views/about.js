@@ -3,7 +3,7 @@ import { store } from '../state.js';
 import { isAndroidNative } from '../storage.js';
 import { icon } from '../components/icons.js';
 
-export const APP_VERSION = '1.4.0';
+export const APP_VERSION = '1.4.1';
 
 export function renderAboutView(container) {
   const overall = store.getOverallStats();

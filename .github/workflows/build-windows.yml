@@ -157,6 +157,7 @@ jobs:
             - **Android APK (`*-Android.apk`)** — Installable signed Android app with responsive mobile navigation, native Master Sync, and offline export/share support
 
             ### Highlights in ${{ github.ref_name }}
+            - **Admin-Only Database Editor & Passcode Management**: Unlock Admin Mode with salted SHA-256 passcode verification in **Question Bank** or **Settings** to edit any question's subject, topic, reference, stem, choices A–D, correct answer, and explanation in-app, revert edited base entries, rotate the admin passcode, and export offline edits cleanly for Streamlit Master Database upload.
             - **Android APK Equivalent**: Full offline AMT Reviewer app for Android phones & tablets built with Capacitor 7, bottom tab navigation, hardware back-button save-and-exit protection, native `CapacitorHttp` Master Sync, native Android Share/Save exports, and the crisp **AMT** launcher icon.
             - **Master Database Sync & Streamlit Hub**:
               - **1-Click Sync from Master**: Pull `database/bank-sync.json` over HTTPS (Windows & Android) or via offline USB/file sync packs while keeping personal mastery, scores, notes, flags, and custom questions untouched.

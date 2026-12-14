@@ -1,6 +1,6 @@
 {
   "name": "amt-reviewer",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "AMT Prepware-style Licensure Exam Reviewer for Windows & Android with Streamlit Master Database Sync",
   "author": "James Harvey A. Roselada, A&P & Engr. Marlou T. Dy, MSc",
   "license": "SEE LICENSE IN LICENSE",

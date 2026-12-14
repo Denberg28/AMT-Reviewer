@@ -2,6 +2,7 @@ import { store } from '../state.js';
 import { isElectronDesktop } from '../storage.js';
 import { showToast } from '../components/toast.js';
 import { icon } from '../components/icons.js';
+import { openAdminLoginModal } from '../components/adminModal.js';
 import { exportQuestionsToJson } from '../io/spreadsheet.js';
 import { escapeHtml } from '../utils/escape.js';
 
@@ -21,7 +22,7 @@ export async function renderPreferencesView(container) {
       <div class="page-header">
         <div>
           <h1 class="page-title">Settings</h1>
-          <p class="page-subtitle">Study rules, memory retention behavior, and offline progress backup &amp; restore.</p>
+          <p class="page-subtitle">Study rules, admin database editing access, and offline progress backup &amp; transfer.</p>
         </div>
       </div>
 
@@ -123,8 +124,43 @@ export async function renderPreferencesView(container) {
 
         <section class="panel-card">
           <div class="panel-head">
-            <h2>Backup, Recovery &amp; Shortcuts</h2>
+            <h2>Admin Access, Backup &amp; Shortcuts</h2>
           </div>
+
+          <!-- Admin Account & Passcode Management (Adapted from AE Reviewer) -->
+          <div class="storage-info-box">
+            <div class="admin-pref-row">
+              <div>
+                <span class="meta-k">Admin Account (Database Editor)</span>
+                <p class="muted" style="margin:2px 0 0;">
+                  ${store.isAdminUnlocked
+                    ? 'Unlocked — question editing enabled in Question Bank.'
+                    : 'Locked — sign in to edit question entries and answer keys.'}
+                </p>
+              </div>
+              <div class="header-btn-group">
+                ${store.isAdminUnlocked ? `
+                  <button type="button" class="btn btn-ghost btn-xs" id="btn-pref-admin-lock">${icon('lock')} Lock Admin</button>
+                ` : `
+                  <button type="button" class="btn btn-navy btn-xs" id="btn-pref-admin-login">${icon('lock')} Admin Login</button>
+                `}
+              </div>
+            </div>
+          </div>
+
+          ${store.isAdminUnlocked ? `
+            <form id="change-admin-pass-form" class="admin-pass-card">
+              <strong>Change Admin Passcode</strong>
+              <div class="admin-pass-inputs">
+                <input type="password" id="adm-cur-pass" class="form-input" placeholder="Current passcode" required />
+                <input type="password" id="adm-new-pass" class="form-input" placeholder="New passcode (min 6 chars)" minlength="6" required />
+                <input type="password" id="adm-cfm-pass" class="form-input" placeholder="Confirm new passcode" minlength="6" required />
+              </div>
+              <div>
+                <button type="submit" class="btn btn-gold btn-xs">Update Passcode</button>
+              </div>
+            </form>
+          ` : ''}
 
           <!-- Progress Backup & Device Transfer (Compatible with Streamlit Hub) -->
           <div class="storage-info-box">
@@ -192,6 +228,33 @@ export async function renderPreferencesView(container) {
   bindCheck('pref-shuffle-c', 'shuffleChoices');
   bindCheck('pref-sound', 'soundEffects');
 
+  // Admin Account Login, Lock & Passcode Rotation
+  container.querySelector('#btn-pref-admin-login')?.addEventListener('click', () => {
+    openAdminLoginModal();
+  });
+
+  container.querySelector('#btn-pref-admin-lock')?.addEventListener('click', () => {
+    store.lockAdmin();
+    showToast('Admin mode locked.', 'info', 1800);
+  });
+
+  container.querySelector('#change-admin-pass-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const cur = container.querySelector('#adm-cur-pass')?.value || '';
+    const next = container.querySelector('#adm-new-pass')?.value || '';
+    const cfm = container.querySelector('#adm-cfm-pass')?.value || '';
+    if (next !== cfm) {
+      showToast('New passcodes do not match.', 'warning');
+      return;
+    }
+    const res = await store.changeAdminPasscode(cur, next);
+    if (!res.ok) {
+      showToast(res.error || 'Could not update passcode.', 'warning');
+      return;
+    }
+    showToast('Admin passcode updated.', 'success');
+  });
+
   // Export Progress Backup
   container.querySelector('#btn-export-progress')?.addEventListener('click', async () => {
     const backup = store.buildProgressBackup();
@@ -200,13 +263,13 @@ export async function renderPreferencesView(container) {
     if (ok) showToast('Progress backup exported.', 'success');
   });
 
-  // Restore Progress Backup
+  // Restore / Merge Progress Backup
   const applyBackupText = (rawText) => {
     try {
       const parsed = JSON.parse(rawText);
-      const res = store.restoreProgressBackup(parsed);
+      const res = store.restoreProgressBackup(parsed, { mode: 'merge' });
       if (res.ok) {
-        showToast(`Progress restored (${res.sessions} sessions, ${res.trackedItems} tracked items).`, 'success', 3500);
+        showToast(`Progress merged (${res.sessions} sessions, ${res.trackedItems} tracked items).`, 'success', 3500);
       } else {
         showToast(res.error || 'Invalid backup file.', 'warning');
       }
